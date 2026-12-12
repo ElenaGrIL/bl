@@ -1,7 +1,7 @@
-/* Dorama BL TEST | T1.3 | 2026-12-12 */
+/* Dorama BL TEST | T1.4 | 2026-12-12 */
 (function () {
     'use strict';
-    var version = 'T1.3';
+    var version = 'T1.4';
     var component = 'doramabl_test';
     var busy = false;
     var sources = [
@@ -11,81 +11,171 @@
     ];
 
     function norm(s) {
-        return String(s || '').toLowerCase().replace(/ё/g, 'е')
+        return String(s || '').toLowerCase()
+            .replace(/ё/g, 'е')
             .replace(/\s+/g, ' ').trim();
     }
 
-    function inspect(html, query, index) {
-        var doc = new DOMParser().parseFromString(html, 'text/html');
-        var links = doc.querySelectorAll('a[href]');
-        var seen = {}, cards = [], episodes = 0, other = 0;
+    function parse(html) {
+        return new DOMParser().parseFromString(
+            html, 'text/html'
+        );
+    }
+
+    function resolve(href, base) {
+        try {
+            var u = new URL(href, base);
+
+            if (u.protocol !== 'https:' &&
+                u.protocol !== 'http:') return '';
+
+            if (!/^(myblwatch\.com|dorama\.land|m\.lakornland\.top|lakorn\.land)$/i.test(u.hostname)) return '';
+
+            return u.href;
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function cards(html, query, index, base) {
+        var links = parse(html).querySelectorAll('a[href]');
+        var found = [], seen = {};
 
         for (var i = 0; i < links.length; i++) {
             var a = links[i], img = a.querySelector('img');
+
             var labels = [
                 a.textContent,
                 a.getAttribute('title'),
                 a.getAttribute('aria-label'),
                 img && img.getAttribute('alt')
             ];
+
             var label = '';
 
             for (var j = 0; j < labels.length; j++) {
                 if (norm(labels[j]).indexOf(norm(query)) !== -1) {
-                    label = String(labels[j])
-                        .replace(/\s+/g, ' ').trim();
+                    label = norm(labels[j]);
                     break;
                 }
             }
 
             if (!label) continue;
 
-            var href = a.getAttribute('href') || '';
-            var path = href
-                .replace(/^https?:\/\/[^/]+/i, '')
-                .split(/[?#]/)[0]
-                .replace(/\/$/, '');
+            var url = resolve(a.getAttribute('href'), base);
 
-            if (!path ||
-                path.charAt(0) !== '/' ||
-                path.indexOf('//') === 0 ||
-                seen['$' + path]) continue;
+            if (!url) continue;
 
-            if (/^https?:/i.test(href) &&
-                !/^https?:\/\/(myblwatch\.com|dorama\.land|m\.lakornland\.top|lakorn\.land)\//i.test(href)) continue;
-
-            seen['$' + path] = true;
+            var path = new URL(url).pathname.replace(/\/$/, '');
 
             if (/-\d+-seriya$/i.test(path) ||
-                /\/(episode|episodes)\//i.test(path)) {
-                episodes++;
-            } else if (
-                index === 0
-                    ? /^\/series\/[^/]+$/.test(path)
-                    : /^\/[^/]+$/.test(path) &&
-                      !/^\/(search|catalog|schedule)$/i.test(path)
-            ) {
-                cards.push(label.slice(0, 75) + ' | ' + path);
-            } else {
-                other++;
-            }
+                /\/(episode|episodes)\//i.test(path)) continue;
+
+            if (!(index === 0
+                ? /^\/series\/[^/]+$/.test(path)
+                : /^\/[^/]+$/.test(path) &&
+                  !/^\/(search|catalog|schedule)$/i.test(path))) continue;
+
+            if (seen[path]) continue;
+
+            seen[path] = true;
+
+            found.push({
+                url: url,
+                label: label
+            });
         }
 
-        return 'Кандидатов: ' + cards.length +
-            ', серии: ' + episodes +
-            ', прочие: ' + other + '\n' +
-            (cards.length
-                ? cards.slice(0, 2).join('\n')
-                : 'Карточки не распознаны');
+        return found;
+    }
+
+    function inspect(html, base) {
+        var doc = parse(html);
+        var links = doc.querySelectorAll('a[href]');
+        var parent = new URL(base).pathname.replace(/\/$/, '');
+        var numbers = [], seen = {}, sample = '';
+
+        for (var i = 0; i < links.length; i++) {
+            var a = links[i];
+            var url = resolve(a.getAttribute('href'), base);
+
+            if (!url) continue;
+
+            var u = new URL(url);
+            var path = u.pathname.replace(/\/$/, '');
+
+            if (u.hostname !== new URL(base).hostname) continue;
+
+            if (path.indexOf(parent + '/') !== 0 &&
+                path.indexOf(parent + '-') !== 0) continue;
+
+            var tail = path.slice(parent.length);
+
+            var m = tail.match(
+                /(?:\/|-)\s*(\d+)(?:-seriya)?$/i
+            ) || tail.match(
+                /\/(?:episode|episodes|seriya)[\/-](\d+)$/i
+            );
+
+            if (!m) {
+                m = norm(a.textContent).match(
+                    /^(\d+)\s*(?:серия|эпизод)$/
+                ) || norm(a.textContent).match(
+                    /^(?:серия|эпизод)\s*(\d+)$/
+                );
+            }
+
+            if (!m) continue;
+
+            var n = Number(m[1]);
+
+            if (!n || seen[n]) continue;
+
+            seen[n] = true;
+            numbers.push(n);
+
+            if (!sample) sample = tail;
+        }
+
+        numbers.sort(function (a, b) {
+            return a - b;
+        });
+
+        var text = doc.body
+            ? norm(doc.body.textContent)
+            : '';
+
+        var voices = [
+            'bldub',
+            'узы гименея',
+            'libertas',
+            'субтитры',
+            'озвучка'
+        ].filter(function (s) {
+            return text.indexOf(s) !== -1;
+        });
+
+        return 'Номера по ссылкам: ' +
+            (numbers.length
+                ? numbers.join(', ')
+                : 'не распознаны') +
+            '\nПример пути: ' +
+            (sample || '-') +
+            '\nУпоминания перевода: ' +
+            (voices.join(', ') || 'не найдены');
     }
 
     function run(query) {
         query = String(query || '').trim();
 
         if (!query || busy) return;
+
         busy = true;
 
-        var remaining = sources.length, closed = false;
+        var remaining = sources.length;
+        var closed = false;
+        var requests = [];
+
         var results = [
             'Ожидание...',
             'Ожидание...',
@@ -94,11 +184,12 @@
 
         var body = $('<div></div>');
         var previous = Lampa.Controller.enabled();
-        var back = previous && previous.name || 'settings_component';
-        var requests = [];
+        var back = previous && previous.name ||
+            'settings_component';
 
         function render() {
             if (closed) return;
+
             body.empty();
 
             $('<div></div>')
@@ -117,7 +208,7 @@
                 $('<div></div>')
                     .css({
                         whiteSpace: 'pre-wrap',
-                        fontSize: '0.8em',
+                        fontSize: '0.85em',
                         wordBreak: 'break-word'
                     })
                     .text(results[i])
@@ -133,17 +224,68 @@
 
         function close() {
             if (closed) return;
+
             closed = true;
 
-            requests.forEach(function (xhr) {
+            requests.forEach(function (x) {
                 try {
-                    xhr.abort();
+                    x.abort();
                 } catch (e) {}
             });
 
             busy = false;
+
             Lampa.Modal.close();
             Lampa.Controller.toggle(back);
+        }
+
+        function get(url, callback) {
+            var done = false;
+
+            function finish(error, html, finalUrl) {
+                if (done || closed) return;
+
+                done = true;
+                callback(error, html, finalUrl);
+            }
+
+            try {
+                var x = new XMLHttpRequest();
+
+                requests.push(x);
+
+                x.open('GET', url, true);
+                x.timeout = 12000;
+
+                x.onload = function () {
+                    if (x.status < 200 || x.status >= 300) {
+                        finish('HTTP ' + x.status);
+                    } else {
+                        finish(
+                            null,
+                            x.responseText || '',
+                            x.responseURL || url
+                        );
+                    }
+                };
+
+                x.onerror = function () {
+                    finish('Сетевая ошибка');
+                };
+
+                x.ontimeout = function () {
+                    finish('Тайм-аут');
+                };
+
+                x.onabort = function () {
+                    finish('Запрос отменён');
+                };
+
+                x.send();
+
+            } catch (e) {
+                finish(e.message);
+            }
         }
 
         try {
@@ -155,6 +297,7 @@
                 size: 'large',
                 onBack: close
             });
+
         } catch (e) {
             busy = false;
             Lampa.Noty.show('Ошибка окна TEST');
@@ -162,11 +305,10 @@
         }
 
         sources.forEach(function (source, index) {
-            var done = false;
 
             function finish(message) {
-                if (done || closed) return;
-                done = true;
+                if (closed) return;
+
                 results[index] = message;
                 remaining--;
 
@@ -175,60 +317,67 @@
                 render();
             }
 
-            try {
-                var xhr = new XMLHttpRequest();
-                requests.push(xhr);
+            get(
+                source[1] + encodeURIComponent(query),
+                function (error, html, base) {
 
-                xhr.open(
-                    'GET',
-                    source[1] + encodeURIComponent(query),
-                    true
-                );
-
-                xhr.timeout = 12000;
-
-                xhr.onload = function () {
-                    var status = 'HTTP ' + xhr.status;
-
-                    if (xhr.status < 200 || xhr.status >= 300) {
-                        finish(status);
+                    if (error) {
+                        finish('Поиск: ' + error);
                         return;
                     }
 
+                    var found;
+
                     try {
-                        finish(
-                            status + '\n' +
-                            inspect(
-                                xhr.responseText || '',
-                                query,
-                                index
-                            )
+                        found = cards(
+                            html, query, index, base
                         );
                     } catch (e) {
                         finish(
-                            status +
-                            '\nОшибка HTML: ' + e.message
+                            'Ошибка анализа поиска: ' +
+                            e.message
                         );
+                        return;
                     }
-                };
 
-                xhr.onerror = function () {
-                    finish('Сетевая ошибка / HTTP 0');
-                };
+                    if (found.length !== 1) {
+                        finish(
+                            'Кандидатов: ' +
+                            found.length +
+                            '. Карточка не выбрана.'
+                        );
+                        return;
+                    }
 
-                xhr.ontimeout = function () {
-                    finish('Тайм-аут');
-                };
+                    results[index] =
+                        'Карточка найдена. Загрузка...';
 
-                xhr.onabort = function () {
-                    finish('Запрос отменён');
-                };
+                    render();
 
-                xhr.send();
+                    get(
+                        found[0].url,
+                        function (err, page, finalUrl) {
 
-            } catch (e) {
-                finish('Ошибка JS: ' + e.message);
-            }
+                            if (err) {
+                                finish('Карточка: ' + err);
+                                return;
+                            }
+
+                            try {
+                                finish(
+                                    'Карточка: HTTP 2xx\n' +
+                                    inspect(page, finalUrl)
+                                );
+                            } catch (e) {
+                                finish(
+                                    'Ошибка анализа карточки: ' +
+                                    e.message
+                                );
+                            }
+                        }
+                    );
+                }
+            );
         });
     }
 
@@ -250,6 +399,7 @@
                     run(name);
                 }
             });
+
         } catch (e) {
             Lampa.Noty.show(
                 'Ошибка клавиатуры: ' + e.message
@@ -258,7 +408,7 @@
     }
 
     function init() {
-        if (window.doramabl_test_t13) return;
+        if (window.doramabl_test_t14) return;
 
         Lampa.SettingsApi.addComponent({
             component: component,
@@ -288,14 +438,6 @@
         );
 
         button(
-            'doramabl_test_run',
-            'Вживаясь в роль',
-            function () {
-                run('Вживаясь в роль');
-            }
-        );
-
-        button(
             'doramabl_test_query_3',
             'Влюблённый глупец',
             function () {
@@ -303,7 +445,23 @@
             }
         );
 
-        window.doramabl_test_t13 = true;
+        button(
+            'doramabl_test_twisted',
+            'Перекрученный галстук',
+            function () {
+                run('Перекрученный галстук');
+            }
+        );
+
+        button(
+            'doramabl_test_run',
+            'Вживаясь в роль',
+            function () {
+                run('Вживаясь в роль');
+            }
+        );
+
+        window.doramabl_test_t14 = true;
     }
 
     if (window.Lampa) {
