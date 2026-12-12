@@ -1,9 +1,9 @@
-/* BL TEST | T3.2 | 2026-12-12 */
+/* BL TEST | T3.3 | 2026-12-12 */
 (function () {
 'use strict';
 
-if (window.plugin_bl_test_t32) return;
-window.plugin_bl_test_t32 = true;
+if (window.plugin_bl_test_t33) return;
+window.plugin_bl_test_t33 = true;
 
 var BL_CONFIG = {
     bl: {
@@ -215,7 +215,109 @@ function lookupDetails(item,cb){
  if(blQueue.length>=24)return cb(null);
  blDetailsPending[key]=[cb];blQueue.push({key:key,type:type,id:id});pumpDetails();
 }
+// T3.3: experimental metadata lookup; no guessed card URLs.
+var sourceCache={},sourcePending={},sourceQueue=[],sourceActive=0;
+function titleKey(v){return String(v||'').toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();}
+function sourceMatch(title,aliases,year,item){
+ var known=(item.bl_names||[]).concat([item.name,item.title,item.original_name,item.original_title]).map(titleKey).filter(Boolean);
+ if(!/^[^0-9]*[А-Яа-яЁё]/.test(title)||!year||year!==item.bl_year)return false;
+ return aliases.some(function(v){return known.indexOf(titleKey(v))>=0;});
+}
+function sourceFetch(url,cb){
+ var x=new XMLHttpRequest(),done=false;
+ function finish(doc,base){if(done)return;done=true;cb(doc,base);}
+ try{
+  x.open('GET',url,true);x.timeout=3500;
+  x.onload=function(){
+   try{
+    var u=new URL(x.responseURL||url);
+    if(x.status<200||x.status>=300||u.protocol!=='https:'||u.hostname!=='myblwatch.com')return finish(null);
+    finish(new DOMParser().parseFromString(x.responseText,'text/html'),u.href);
+   }catch(e){finish(null);}
+  };
+  x.onerror=x.ontimeout=function(){finish(null);};x.send();
+ }catch(e){finish(null);}
+}
+function sourceCard(doc,item){
+ if(!doc)return null;
+ var head=doc.querySelector('h1');
+ if(!head)return null;
+ var h=head.textContent.trim(),m=h.match(/^(.+?)\s*\((\d{4})\)\s*$/);
+ if(!m)return null;
+ var title=m[1].trim(),year=m[2],aliases=[];
+ // Source presents alternate names as a middle-dot-separated text line.
+ Array.prototype.forEach.call(doc.querySelectorAll('p,div,span'),function(node){
+  if(node.children.length>2)return;
+  var v=node.textContent.trim();
+  if(v.length>400||v.indexOf('·')<0)return;
+  var parts=v.split('·').map(function(a){return a.trim();}).filter(Boolean);
+  if(parts.length<2||parts.length>20||parts.some(function(a){return a.length>100;}))return;
+  if(sourceMatch(title,parts,year,item))aliases=aliases.concat(parts);
+ });
+ if(!aliases.length)return null;
+ return {title:title,aliases:aliases};
+}
+function applySource(item,result){
+ if(!result)return;
+ var field=item.media_type==='movie'?'title':'name';
+ if(/[А-Яа-яЁё]/.test(item[field]||''))return;
+ item.bl_names=(item.bl_names||[]).concat(result.aliases,[result.title]).filter(function(v,i,a){return v&&a.indexOf(v)===i;});
+ item[field]=result.title;item.bl_display_name=result.title;item.bl_title_source='MyBLWatch';
+}
+function pumpSource(){
+ while(sourceActive<2&&sourceQueue.length){
+  (function(job){
+   sourceActive++;
+   function finish(result){
+    if(result)sourceCache[job.key]=result;
+    var c=sourcePending[job.key]||[];delete sourcePending[job.key];sourceActive--;
+    c.forEach(function(cb){try{cb(result);}catch(e){}});
+    pumpSource();
+   }
+   var query=job.item.bl_display_name||job.item.name||job.item.title||'';
+   sourceFetch('https://myblwatch.com/catalog?q='+encodeURIComponent(query),function(doc,base){
+    if(!doc)return finish(null);
+    var urls=[];
+    Array.prototype.forEach.call(doc.querySelectorAll('a[href]'),function(a){
+     try{
+      var u=new URL(a.getAttribute('href'),base);
+      if(u.protocol==='https:'&&u.hostname==='myblwatch.com'&&/^\/series\/[^/]+\/?$/.test(u.pathname)&&urls.indexOf(u.href)<0)urls.push(u.href);
+     }catch(e){}
+    });
+    // Require one unambiguous match among a small result set.
+    if(!urls.length||urls.length>5)return finish(null);
+    var matches=[],left=urls.length;
+    urls.forEach(function(url){sourceFetch(url,function(d){
+     var match=null;try{match=sourceCard(d,job.item);}catch(e){}
+     if(match)matches.push(match);
+     if(--left===0)finish(matches.length===1?matches[0]:null);
+    });});
+   });
+  })(sourceQueue.shift());
+ }
+}
+function lookupSource(item,cb){
+ if(item.media_type!=='tv'||!item.bl_year||/[А-Яа-яЁё]/.test(item.bl_display_name||''))return cb(null);
+ var key='tv:'+item.id;
+ if(sourceCache[key])return cb(sourceCache[key]);
+ if(sourcePending[key]){sourcePending[key].push(cb);return;}
+ if(sourceQueue.length>=8)return cb(null);
+ sourcePending[key]=[cb];sourceQueue.push({key:key,item:item});pumpSource();
+}
+function enrichSourcePage(json,success){
+ var items=(json.results||[]).filter(function(item){return item.media_type==='tv'&&!/[А-Яа-яЁё]/.test(item.bl_display_name||'');}).slice(0,3);
+ if(!items.length)return success(json);
+ var left=items.length,done=false,timer=setTimeout(finish,4500);
+ function finish(){if(done)return;done=true;clearTimeout(timer);success(json);}
+ items.forEach(function(item){lookupSource(item,function(r){
+  if(!done)applySource(item,r);
+  if(--left===0)finish();
+ });});
+}
+
 function enrichMissing(json,success){
+ var originalSuccess=success;
+ success=function(data){enrichSourcePage(data,originalSuccess);};
  var items=(json.results||[]).filter(function(item){return !/[А-Яа-яЁё]/.test(item.bl_display_name||'');});
  // Bound each row to four metadata requests; do not hold catalog indefinitely.
  items=items.slice(0,4);
@@ -232,7 +334,9 @@ function enrichMissing(json,success){
 function openBLCard(item){
  lookupDetails(item,function(d){
   if(d)mergeNames(item,d);
-  Lampa.Router.call('full',item);
+  var opened=false,timer=setTimeout(open,4500);
+  function open(){if(opened)return;opened=true;clearTimeout(timer);Lampa.Router.call('full',item);}
+  lookupSource(item,function(r){if(!opened)applySource(item,r);open();});
  });
 }
 
@@ -474,7 +578,7 @@ function BLMain(object) {
                                         data.bl_title,
 
                                     component:
-                                        'bl_test_full_t32',
+                                        'bl_test_full_t33',
 
                                     bl_params:
                                         data.bl_params,
@@ -550,7 +654,7 @@ function addMenuButton() {
 
     if (
         menu.find(
-            '.menu__item[data-sid="bl-test-t32"]'
+            '.menu__item[data-sid="bl-test-t33"]'
         ).length
     ) return;
 
@@ -559,8 +663,8 @@ function addMenuButton() {
 
         '<li ' +
         'class="menu__item selector" ' +
-        'data-action="bl_test_action_t32" ' +
-        'data-sid="bl-test-t32">' +
+        'data-action="bl_test_action_t33" ' +
+        'data-sid="bl-test-t33">' +
 
         '<div class="menu__ico">' +
         BL_CONFIG.bl.icon +
@@ -585,7 +689,7 @@ function addMenuButton() {
                     title: 'BL TEST',
 
                     component:
-                        'bl_test_main_t32',
+                        'bl_test_main_t33',
 
                     page: 1
                 });
@@ -604,12 +708,12 @@ function addMenuButton() {
 function startPlugin() {
 
     Lampa.Component.add(
-        'bl_test_main_t32',
+        'bl_test_main_t33',
         BLMain
     );
 
     Lampa.Component.add(
-        'bl_test_full_t32',
+        'bl_test_full_t33',
         BLFull
     );
 
