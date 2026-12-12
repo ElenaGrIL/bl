@@ -1,83 +1,55 @@
 (function () {
     'use strict';
 
-    if (window.doramabl_source_v8) return;
-    window.doramabl_source_v8 = true;
+    if (window.doramabl_source_v9) return;
+    window.doramabl_source_v9 = true;
 
-    var PANEL_ID = 'doramabl-central-v8';
-    var BUTTON_CLASS = 'doramabl-balancer-v8';
-
-    var TEST_URL =
-        'https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4';
+    var PANEL = 'doramabl-central-v9';
+    var BUTTON = 'doramabl-balancer-v9';
 
     var state = {
         panel: null,
-        keyHandler: null,
+        handler: null,
         index: 0,
-        observer: null,
-        timer: null
+        movie: null
     };
 
-    function norm(value) {
-        return String(value || '')
+    function norm(v) {
+        return String(v || '')
             .trim()
-            .toLowerCase();
+            .toLowerCase()
+            .replace(/ё/g, 'е');
     }
 
-    function notify(message) {
-        try {
-            Lampa.Noty.show(message);
-        } catch (e) {}
-    }
-
-    function inOnlineMod() {
-        var nodes = document.querySelectorAll(
-            'div,span'
-        );
-
-        for (var i = 0; i < nodes.length; i++) {
-            if (
-                nodes[i].offsetParent &&
-                norm(nodes[i].textContent) ===
-                'онлайн мод'
-            ) {
-                return true;
-            }
-        }
-
-        return false;
+    function notify(v) {
+        Lampa.Noty.show(v);
     }
 
     function closePanel() {
-        if (state.keyHandler) {
+        if (state.handler) {
             document.removeEventListener(
                 'keydown',
-                state.keyHandler,
+                state.handler,
                 true
             );
-
-            state.keyHandler = null;
+            state.handler = null;
         }
 
-        if (
-            state.panel &&
-            state.panel.parentNode
-        ) {
-            state.panel.parentNode.removeChild(
-                state.panel
-            );
+        var node = document.getElementById(PANEL);
+
+        if (node && node.parentNode) {
+            node.parentNode.removeChild(node);
         }
 
         state.panel = null;
-
-        var old = document.getElementById(PANEL_ID);
-
-        if (old && old.parentNode) {
-            old.parentNode.removeChild(old);
-        }
     }
 
     function playNative(title, url) {
+        if (!/^https?:\/\/.+\.(mp4|m3u8|mpd)(\?.*)?$/i.test(url)) {
+            notify('Необходима прямая ссылка на видео');
+            return;
+        }
+
         closePanel();
 
         try {
@@ -86,46 +58,39 @@
                 url: url
             });
         } catch (e) {
-            notify(
-                'Ошибка запуска плеера: ' +
-                e.message
-            );
-
-            showSources();
+            notify('Ошибка запуска видео');
         }
     }
 
-    function showPanel(title, items, onBack) {
+    function showPanel(title, items, back) {
         closePanel();
 
         state.index = 0;
 
         var panel = document.createElement('div');
 
-        panel.id = PANEL_ID;
+        panel.id = PANEL;
 
         panel.style.cssText =
             'position:fixed;' +
-            'left:30%;' +
-            'right:2%;' +
-            'top:16%;' +
-            'bottom:6%;' +
+            'left:32%;right:3%;' +
+            'top:17%;bottom:7%;' +
             'z-index:80000;' +
             'background:#202630;' +
             'color:#fff;' +
-            'padding:1.3em;' +
-            'box-sizing:border-box;' +
+            'padding:1.2em;' +
+            'border-radius:.4em;' +
             'overflow:auto;';
 
-        var header = document.createElement('div');
+        var head = document.createElement('div');
 
-        header.style.cssText =
-            'font-size:1.45em;' +
+        head.textContent = title;
+
+        head.style.cssText =
+            'font-size:1.4em;' +
             'margin-bottom:1em;';
 
-        header.textContent = title;
-
-        panel.appendChild(header);
+        panel.appendChild(head);
 
         var body = document.createElement('div');
 
@@ -137,33 +102,28 @@
             items.forEach(function (item, index) {
                 var row = document.createElement('div');
 
-                row.style.cssText =
-                    'padding:1em;' +
-                    'margin:.4em 0;' +
-                    'border-radius:.35em;' +
-                    'font-size:1.1em;' +
-                    'cursor:pointer;' +
-                    'background:' +
-                    (
-                        index === state.index
-                            ? '#465367'
-                            : '#303946'
-                    ) +
-                    ';border:2px solid ' +
-                    (
-                        index === state.index
-                            ? '#ffffff'
-                            : 'transparent'
-                    );
-
                 row.textContent = item.title;
 
-                row.onclick = function (event) {
-                    event.preventDefault();
-                    event.stopPropagation();
+                row.style.cssText =
+                    'padding:.9em;' +
+                    'margin:.4em 0;' +
+                    'font-size:1.1em;' +
+                    'cursor:pointer;' +
+                    'border-radius:.4em;' +
+                    'background:' +
+                    (index === state.index
+                        ? '#465367'
+                        : '#303946') +
+                    ';border:2px solid ' +
+                    (index === state.index
+                        ? '#fff'
+                        : 'transparent');
+
+                row.onclick = function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
 
                     state.index = index;
-
                     item.action();
                 };
 
@@ -171,27 +131,22 @@
             });
         }
 
-        function keyHandler(event) {
-            var code = event.keyCode || event.which;
+        function key(e) {
+            var code = e.keyCode || e.which;
 
-            var supported = [
-                38, 40, 13, 461, 10009, 27, 8
-            ];
+            if (
+                [38,40,13,461,10009,27,8]
+                .indexOf(code) === -1
+            ) return;
 
-            if (supported.indexOf(code) === -1) {
-                return;
-            }
-
-            event.preventDefault();
-            event.stopPropagation();
-            event.stopImmediatePropagation();
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
 
             if (code === 38) {
                 state.index = Math.max(
-                    0,
-                    state.index - 1
+                    0, state.index - 1
                 );
-
                 draw();
             }
 
@@ -200,7 +155,6 @@
                     items.length - 1,
                     state.index + 1
                 );
-
                 draw();
             }
 
@@ -213,20 +167,18 @@
             else {
                 closePanel();
 
-                if (onBack) {
-                    onBack();
-                }
+                if (back) back();
             }
         }
 
+        state.handler = key;
         state.panel = panel;
-        state.keyHandler = keyHandler;
 
         document.body.appendChild(panel);
 
         document.addEventListener(
             'keydown',
-            keyHandler,
+            key,
             true
         );
 
@@ -234,31 +186,50 @@
     }
 
     function showSources() {
-        showPanel(
-            'MyBLWatch',
-            [
-                {
-                    title: 'Тест родного плеера Lampa',
-                    action: function () {
-                        playNative(
-                            'Big Buck Bunny — тест',
-                            TEST_URL
-                        );
+        showPanel('MyBLWatch', [
+            {
+                title: 'Открыть прямую медиассылку',
+                action: function () {
+                    var url = window.prompt(
+                        'Адрес разрешённого MP4 / HLS видео'
+                    );
+
+                    if (url) {
+                        playNative('Видео', url);
                     }
-                },
-                {
-                    title: 'Назад',
-                    action: closePanel
                 }
-            ]
+            },
+            {
+                title: 'Назад',
+                action: closePanel
+            }
+        ]);
+    }
+
+    function inOnlineMod() {
+        var nodes = document.querySelectorAll(
+            'div,span'
         );
+
+        for (var i = 0; i < nodes.length; i++) {
+            if (
+                nodes[i].offsetParent &&
+                norm(nodes[i].textContent) ===
+                    'онлайн мод'
+            ) return true;
+        }
+
+        return false;
     }
 
     function injectBalancer() {
         if (!inOnlineMod()) return;
 
         var roots = document.querySelectorAll(
-            '.selectbox,.selectbox__content'
+            '.selectbox,' +
+            '.selectbox__content,' +
+            '.scroll__body,' +
+            '.settings-param__items'
         );
 
         for (var r = 0; r < roots.length; r++) {
@@ -266,36 +237,50 @@
 
             if (!root.offsetParent) continue;
 
-            if (
-                root.querySelector(
-                    '.' + BUTTON_CLASS
-                )
-            ) {
+            if (root.querySelector('.' + BUTTON)) {
                 continue;
             }
 
             var value = norm(root.textContent);
+            var hits = 0;
 
-            if (
-                value.indexOf('kodik') === -1 ||
-                value.indexOf('filmix') === -1
-            ) {
-                continue;
-            }
+            [
+                'kodik',
+                'filmix',
+                'hdrezka',
+                'cdnvideohub'
+            ].forEach(function (name) {
+                if (value.indexOf(name) !== -1) {
+                    hits++;
+                }
+            });
+
+            if (hits < 2) continue;
 
             var rows = root.querySelectorAll(
-                '.selector'
+                '.selector,' +
+                '.selectbox-item,' +
+                '.settings-param__item,' +
+                'div'
             );
 
             var sample = null;
 
             for (var i = 0; i < rows.length; i++) {
+                var name = norm(rows[i].textContent);
+
                 if (
-                    norm(rows[i].textContent) ===
-                    'kodik'
+                    name === 'kodik' ||
+                    name === 'filmix' ||
+                    name === 'hdrezka' ||
+                    name === 'cdnvideohub'
                 ) {
                     sample = rows[i];
-                    break;
+
+                    if (
+                        String(sample.className)
+                        .indexOf('selector') !== -1
+                    ) break;
                 }
             }
 
@@ -306,32 +291,31 @@
             var row = sample.cloneNode(true);
 
             row.className =
-                String(row.className)
-                    .replace(
-                        /\bselected\b|\bactive\b|\bfocus\b/g,
-                        ''
-                    ) +
-                ' ' +
-                BUTTON_CLASS;
+                String(row.className || '')
+                .replace(
+                    /\bselected\b|\bactive\b|\bfocus\b/g,
+                    ''
+                ) + ' ' + BUTTON;
 
             row.textContent = 'MyBLWatch';
 
-            function enter(event) {
-                if (event) {
-                    event.preventDefault();
-                    event.stopPropagation();
+            function enter(e) {
+                if (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
                 }
 
                 try {
                     Lampa.Select.close();
-                } catch (e) {}
+                } catch (error) {}
 
-                setTimeout(showSources, 100);
+                setTimeout(showSources, 80);
             }
 
             row.addEventListener(
                 'click',
-                enter
+                enter,
+                true
             );
 
             if (window.jQuery) {
@@ -355,26 +339,23 @@
 
         injectBalancer();
 
-        state.observer = new MutationObserver(
-            function () {
-                clearTimeout(state.timer);
+        var timer;
 
-                state.timer = setTimeout(
+        var observer = new MutationObserver(
+            function () {
+                clearTimeout(timer);
+
+                timer = setTimeout(
                     injectBalancer,
-                    80
+                    50
                 );
             }
         );
 
-        state.observer.observe(
-            document.body,
-            {
-                childList: true,
-                subtree: true
-            }
-        );
-
-        notify('MyBLWatch V8 подключён');
+        observer.observe(document.body, {
+            childList: true,
+            subtree: true
+        });
     }
 
     if (window.appready) {
@@ -382,11 +363,12 @@
     } else {
         Lampa.Listener.follow(
             'app',
-            function (event) {
-                if (event.type === 'ready') {
+            function (e) {
+                if (e.type === 'ready') {
                     start();
                 }
             }
         );
     }
+
 })();
