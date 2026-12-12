@@ -1,387 +1,239 @@
 (function () {
     'use strict';
+    if (window.doramabl_v11) return;
+    window.doramabl_v11 = true;
 
-    if (window.doramabl_web_v10) return;
-    window.doramabl_web_v10 = true;
+    var cls = 'doramabl-v11';
+    var movie = {};
+    var overlay = null;
+    var handler = null;
 
-    var CLASS = 'doramabl-web-balancer';
-    var FRAME = 'doramabl-web-frame';
-    var keyHandler = null;
-
-    var sites = [
-        {
-            title: 'MyBLWatch',
-            url: 'https://myblwatch.com/'
-        },
-        {
-            title: 'DoramaLand',
-            url: 'https://dorama.land/'
-        },
-        {
-            title: 'LakornLand',
-            url: 'https://lakorn.land/'
-        }
-    ];
-
-    function norm(value) {
-        return String(value || '')
-            .trim()
-            .toLowerCase()
-            .replace(/ё/g, 'е')
-            .replace(/\s+/g, ' ');
+    function norm(s) {
+        return String(s || '').toLowerCase()
+            .replace(/ё/g, 'е').trim();
     }
 
-    function notify(message) {
-        try {
-            Lampa.Noty.show(message);
-        } catch (e) {}
+    function getMovie() {
+        var a = Lampa.Activity.active() || {};
+        return a.card || a.movie ||
+            (a.activity && a.activity.card) || {};
     }
 
     function closeWeb() {
-        if (keyHandler) {
-            document.removeEventListener(
-                'keydown',
-                keyHandler,
-                true
-            );
-
-            keyHandler = null;
+        if (handler) {
+            document.removeEventListener('keydown', handler, true);
+            handler = null;
         }
-
-        var old = document.getElementById(FRAME);
-
-        if (old && old.parentNode) {
-            old.parentNode.removeChild(old);
+        if (overlay) {
+            overlay.remove();
+            overlay = null;
         }
     }
 
-    function showSources() {
-        closeWeb();
+    function sources() {
+        var name = movie.title || movie.name || '';
+        var original = movie.original_name ||
+            movie.original_title || name;
+        var known = norm(name) === 'влюбленный глупец' ||
+            norm(original) === 'fool in love';
+
+        var slug = original.toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '');
+
+        var items = [
+            {
+                title: 'MyBLWatch',
+                url: 'https://myblwatch.com/series/' +
+                    (known ? 'fool-in-love' : slug)
+            },
+            {
+                title: 'DoramaLand',
+                url: known
+                    ? 'https://dorama.land/vlyublyonnyy-glupec'
+                    : 'https://dorama.land/?s=' +
+                        encodeURIComponent(name)
+            },
+            {
+                title: 'LakornLand',
+                url: 'https://lakorn.land/?s=' +
+                    encodeURIComponent(name)
+            }
+        ];
 
         Lampa.Select.show({
-            title: 'MyBLWatch — источники',
-
-            items: sites,
-
+            title: name || 'MyBLWatch',
+            items: items,
             onSelect: function (item) {
-                try {
-                    Lampa.Select.close();
-                } catch (e) {}
-
+                Lampa.Select.close();
                 setTimeout(function () {
-                    openWebsite(item);
+                    openWeb(item);
                 }, 150);
             },
-
             onBack: function () {
                 Lampa.Controller.toggle('content');
             }
         });
     }
 
-    function openWebsite(site) {
+    function openWeb(item) {
         closeWeb();
 
-        var wrap = document.createElement('div');
-
-        wrap.id = FRAME;
-
-        wrap.style.cssText =
-            'position:fixed;' +
-            'left:0;top:0;right:0;bottom:0;' +
-            'z-index:999999;' +
-            'background:#101010;' +
-            'display:flex;' +
-            'flex-direction:column;';
+        overlay = document.createElement('div');
+        overlay.style.cssText =
+            'position:fixed;inset:0;z-index:999999;' +
+            'background:#111;display:flex;flex-direction:column';
 
         var bar = document.createElement('div');
-
         bar.style.cssText =
-            'display:flex;' +
-            'align-items:center;' +
-            'justify-content:space-between;' +
-            'padding:10px 18px;' +
-            'background:#222;' +
-            'color:white;' +
-            'font-size:20px;';
+            'padding:10px;background:#222;color:white;' +
+            'display:flex;align-items:center;gap:20px';
 
-        var title = document.createElement('span');
-
-        title.textContent = site.title;
-
-        var close = document.createElement('button');
-
-        close.textContent = '← Назад';
-
-        close.style.cssText =
-            'padding:10px 24px;' +
-            'font-size:20px;' +
-            'background:#444;' +
-            'color:white;' +
-            'border:2px solid white;' +
-            'border-radius:8px;' +
-            'cursor:pointer;';
+        function button(text, action) {
+            var b = document.createElement('button');
+            b.textContent = text;
+            b.style.cssText =
+                'font-size:22px;padding:10px 20px;' +
+                'background:#444;color:white;border:1px solid white';
+            b.onclick = action;
+            bar.appendChild(b);
+            return b;
+        }
 
         function back() {
             closeWeb();
-
-            setTimeout(
-                showSources,
-                100
-            );
+            setTimeout(sources, 100);
         }
 
-        close.onclick = back;
+        var btn = button('Назад', back);
 
+        button('Браузер', function () {
+            window.open(item.url, '_blank');
+        });
+
+        var title = document.createElement('span');
+        title.textContent = item.title;
         bar.appendChild(title);
-        bar.appendChild(close);
 
         var frame = document.createElement('iframe');
-
-        frame.setAttribute(
-            'allow',
-            'autoplay; fullscreen; encrypted-media; picture-in-picture'
-        );
-
-        frame.setAttribute(
-            'allowfullscreen',
-            'true'
-        );
-
+        frame.src = item.url;
         frame.style.cssText =
-            'width:100%;' +
-            'flex:1;' +
-            'min-height:0;' +
-            'border:0;' +
-            'background:#101010;';
+            'width:100%;flex:1;min-height:0;border:0';
+        frame.setAttribute('allowfullscreen', 'true');
+        frame.setAttribute('allow', 'autoplay; fullscreen');
 
-        frame.src = site.url;
+        overlay.appendChild(bar);
+        overlay.appendChild(frame);
+        document.body.appendChild(overlay);
 
-        wrap.appendChild(bar);
-        wrap.appendChild(frame);
-
-        document.body.appendChild(wrap);
-
-        keyHandler = function (e) {
-            var code = e.keyCode || e.which;
-
-            if (
-                code === 461 ||
-                code === 10009 ||
-                code === 27 ||
-                code === 8
-            ) {
+        handler = function (e) {
+            if ([461, 10009, 27, 8].indexOf(e.keyCode) >= 0) {
                 e.preventDefault();
                 e.stopPropagation();
                 back();
             }
         };
 
-        document.addEventListener(
-            'keydown',
-            keyHandler,
-            true
-        );
-
-        setTimeout(function () {
-            try {
-                close.focus();
-            } catch (e) {}
-        }, 200);
+        document.addEventListener('keydown', handler, true);
+        btn.focus();
     }
 
-    function looksLikeBalancerPanel(root) {
-        if (!root || !root.offsetParent) {
-            return false;
-        }
-
-        var value = norm(root.textContent);
-
-        var hits = 0;
-
-        [
-            'kodik',
-            'filmix',
-            'hdrezka',
-            'cdnvideohub'
-        ].forEach(function (name) {
-            if (value.indexOf(name) !== -1) {
-                hits++;
-            }
-        });
-
-        return hits >= 2;
-    }
-
-    function injectBalancer() {
-        if (document.getElementById(FRAME)) {
-            return;
-        }
+    function inject() {
+        if (overlay) return;
 
         var roots = document.querySelectorAll(
-            '.selectbox,' +
-            '.selectbox__content,' +
-            '.scroll__body,' +
-            '.settings-param__items'
+            '.selectbox,.selectbox__content,' +
+            '.scroll__body,.settings-param__items'
         );
 
         for (var r = 0; r < roots.length; r++) {
-
             var root = roots[r];
+            if (!root.offsetParent) continue;
+            if (root.querySelector('.' + cls)) continue;
 
-            if (!looksLikeBalancerPanel(root)) {
-                continue;
-            }
+            var text = norm(root.textContent);
+            var names = ['kodik','filmix','hdrezka','cdnvideohub'];
+            var hits = names.filter(function (n) {
+                return text.indexOf(n) >= 0;
+            }).length;
 
-            if (root.querySelector('.' + CLASS)) {
-                continue;
-            }
+            if (hits < 2) continue;
 
-            var candidates = root.querySelectorAll(
-                '.selector,' +
-                '.selectbox-item,' +
-                '.settings-param__item,' +
-                'div'
+            var rows = root.querySelectorAll(
+                '.selector,.selectbox-item,.settings-param__item,div'
             );
 
-            var sample = null;
+            for (var i = 0; i < rows.length; i++) {
+                var sample = rows[i];
+                if (names.indexOf(norm(sample.textContent)) < 0)
+                    continue;
 
-            for (
-                var i = 0;
-                i < candidates.length;
-                i++
-            ) {
-                var name = norm(
-                    candidates[i].textContent
-                );
+                var parent = sample.parentNode;
+                if (parent.querySelector('.' + cls)) break;
 
-                if (
-                    name === 'kodik' ||
-                    name === 'filmix' ||
-                    name === 'hdrezka' ||
-                    name === 'cdnvideohub'
-                ) {
-                    sample = candidates[i];
+                var row = sample.cloneNode(true);
+                row.className = String(row.className)
+                    .replace(/\bselected\b|\bactive\b|\bfocus\b/g, '') +
+                    ' ' + cls;
+                row.textContent = 'MyBLWatch';
 
-                    if (
-                        String(sample.className)
-                            .indexOf('selector') !== -1
-                    ) {
-                        break;
-                    }
-                }
-            }
+                var busy = false;
 
-            if (!sample || !sample.parentNode) {
-                continue;
-            }
-
-            var parent = sample.parentNode;
-
-            if (parent.querySelector('.' + CLASS)) {
-                continue;
-            }
-
-            var row = sample.cloneNode(true);
-
-            row.className =
-                String(row.className || '')
-                    .replace(
-                        /\bselected\b|\bactive\b|\bfocus\b/g,
-                        ''
-                    ) +
-                ' ' + CLASS;
-
-            row.textContent = 'MyBLWatch';
-
-            var busy = false;
-
-            function enter(e) {
-                if (e) {
-                    try {
+                function enter(e) {
+                    if (e) {
                         e.preventDefault();
                         e.stopPropagation();
-                    } catch (x) {}
+                    }
+
+                    if (busy) return;
+                    busy = true;
+                    movie = getMovie();
+
+                    try {
+                        Lampa.Select.close();
+                    } catch (err) {}
+
+                    setTimeout(function () {
+                        busy = false;
+                        sources();
+                    }, 100);
                 }
 
-                if (busy) return;
+                row.addEventListener('click', enter, true);
 
-                busy = true;
+                if (window.jQuery) {
+                    window.jQuery(row).on('hover:enter', enter);
+                }
 
-                try {
-                    Lampa.Select.close();
-                } catch (x) {}
-
-                setTimeout(function () {
-                    busy = false;
-                    showSources();
-                }, 100);
+                parent.appendChild(row);
+                return;
             }
-
-            row.addEventListener(
-                'click',
-                enter,
-                true
-            );
-
-            if (window.jQuery) {
-                window.jQuery(row)
-                    .off('hover:enter')
-                    .on('hover:enter', enter);
-            }
-
-            parent.appendChild(row);
-
-            break;
         }
     }
 
     function start() {
-        if (!document.body) {
-            setTimeout(start, 100);
-            return;
-        }
+        if (window.doramabl_v11_started) return;
+        window.doramabl_v11_started = true;
 
-        if (window.doramabl_web_started) {
-            return;
-        }
+        inject();
 
-        window.doramabl_web_started = true;
-
-        injectBalancer();
-
-        var timer = null;
-
-        var observer = new MutationObserver(
-            function () {
-                clearTimeout(timer);
-
-                timer = setTimeout(
-                    injectBalancer,
-                    50
-                );
-            }
-        );
-
-        observer.observe(document.body, {
+        var timer;
+        new MutationObserver(function () {
+            clearTimeout(timer);
+            timer = setTimeout(inject, 60);
+        }).observe(document.body, {
             childList: true,
             subtree: true
         });
 
-        notify('MyBLWatch V10');
+        Lampa.Noty.show('MyBLWatch V11');
     }
 
     if (window.appready) {
         start();
     } else {
-        Lampa.Listener.follow(
-            'app',
-            function (e) {
-                if (e.type === 'ready') {
-                    start();
-                }
-            }
-        );
+        Lampa.Listener.follow('app', function (e) {
+            if (e.type === 'ready') start();
+        });
     }
-
 })();
