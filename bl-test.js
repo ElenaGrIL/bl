@@ -1,13 +1,13 @@
-/* BL TEST | T3.4 | 2026-12-12 */
+/* BL TEST | T3.5 | 2026-12-12 */
 (function () {
 'use strict';
 
-if (window.plugin_bl_test_t34) return;
-window.plugin_bl_test_t34 = true;
+if (window.plugin_bl_test_t35) return;
+window.plugin_bl_test_t35 = true;
 
 var BL_CONFIG = {
     bl: {
-        title: 'BL TEST T3.4',
+        title: 'BL TEST T3.5',
 
         icon:
             '<svg viewBox="0 0 24 24" fill="currentColor">' +
@@ -223,6 +223,66 @@ function sourceMatch(title,aliases,year,item){
  if(!/^[^0-9]*[А-Яа-яЁё]/.test(title)||!year||year!==item.bl_year)return false;
  return aliases.some(function(v){return known.indexOf(titleKey(v))>=0;});
 }
+// DoramaLand: match a title only with an exact alias and a release year.
+function landCard(doc,item){
+ if(!doc)return null;
+ var known=(item.bl_names||[]).concat([item.name,item.original_name]).map(titleKey).filter(Boolean);
+ var heads=doc.querySelectorAll('h1,h2');
+ var result=null;
+ Array.prototype.forEach.call(heads,function(h){
+  var text=h.textContent.trim(),m=text.match(/^(?:Веб-дорама\s+)?(.+?)\s+сериал\s+с\s+(\d{4})\s*г\.?$/i)||text.match(/^(.+?)\s+(?:мини-дорама|дорама|сериал)\s*\((\d{4})\).*$/i);
+  var name=m?m[1]:text.replace(/^Веб-дорама\s+/i,'');
+  var root=h.parentElement;
+  if(!root)return;
+  var scope=root.textContent||'';
+  if(scope.length>3500)return;
+  var year=m?m[2]:'';
+  if(!year){
+   var date=scope.match(/Дата выхода\s*:?\s*\d{1,2}\s+[а-яё]+\s+(\d{4})/i);
+   if(date)year=date[1];
+  }
+  if(year!==item.bl_year||!/[А-Яа-яЁё]/.test(name)||name.length>120)return;
+  var nodes=root.querySelectorAll('p,div,span');
+  Array.prototype.forEach.call(nodes,function(n){
+   var value=n.textContent.trim();
+   if(value.length>400||value.indexOf(' / ')<0||n.children.length>2)return;
+   var aliases=value.split(/\s+\/\s+/);
+   if(aliases.some(function(a){return known.indexOf(titleKey(a))>=0;})){
+    if(!result)result={title:name,aliases:aliases,provider:'DoramaLand'};
+    else if(titleKey(result.title)!==titleKey(name))result.conflict=true;
+   }
+  });
+ });
+ return result&&!result.conflict?result:null;
+}
+function landLookup(item,cb){
+ var q=item.bl_display_name||item.name||'';
+ sourceFetch('https://dorama.land/search?q='+encodeURIComponent(q),function(doc,base){
+  if(!doc)return cb(null);
+  var urls=[];
+  Array.prototype.forEach.call(doc.querySelectorAll('a[href]'),function(a){
+   try{
+    var u=new URL(a.getAttribute('href'),base);
+    if(u.hostname!=='dorama.land'||u.protocol!=='https:'||!/^\/[^/]+\/?$/.test(u.pathname)||/-\d+-seriya\/?$/.test(u.pathname))return;
+    var label=titleKey(a.textContent+' '+(a.getAttribute('title')||''));
+    if(label.indexOf(titleKey(q))<0){
+     var im=a.querySelector('img');
+     if(!im||titleKey(im.getAttribute('alt')).indexOf(titleKey(q))<0)return;
+    }
+    u.hash='';u.search='';
+    if(urls.indexOf(u.href)<0)urls.push(u.href);
+   }catch(e){}
+  });
+  if(!urls.length||urls.length>5)return cb(null);
+  var left=urls.length,matches=[];
+  urls.forEach(function(url){sourceFetch(url,function(d){
+   var r=null;try{r=landCard(d,item);}catch(e){}
+   if(r)matches.push(r);
+   if(--left===0)cb(matches.length===1?matches[0]:null);
+  });});
+ });
+}
+
 function sourceFetch(url,cb){
  var x=new XMLHttpRequest(),done=false;
  function finish(doc,base){if(done)return;done=true;cb(doc,base);}
@@ -231,7 +291,7 @@ function sourceFetch(url,cb){
   x.onload=function(){
    try{
     var u=new URL(x.responseURL||url);
-    if(x.status<200||x.status>=300||u.protocol!=='https:'||u.hostname!=='myblwatch.com')return finish(null);
+    if(x.status<200||x.status>=300||u.protocol!=='https:'||u.hostname!==new URL(url).hostname)return finish(null);
     finish(new DOMParser().parseFromString(x.responseText,'text/html'),u.href);
    }catch(e){finish(null);}
   };
@@ -262,13 +322,14 @@ function applySource(item,result){
  var field=item.media_type==='movie'?'title':'name';
  if(/[А-Яа-яЁё]/.test(item[field]||''))return;
  item.bl_names=(item.bl_names||[]).concat(result.aliases,[result.title]).filter(function(v,i,a){return v&&a.indexOf(v)===i;});
- item[field]=result.title;item.bl_display_name=result.title;item.bl_title_source='MyBLWatch';
+ item[field]=result.title;item.bl_display_name=result.title;item.bl_title_source=result.provider||'MyBLWatch';
 }
 function pumpSource(){
  while(sourceActive<2&&sourceQueue.length){
   (function(job){
    sourceActive++;
    function finish(result){
+    if(!result&&!job.landTried){job.landTried=true;return landLookup(job.item,finish);}
     if(result)sourceCache[job.key]=result;
     var c=sourcePending[job.key]||[];delete sourcePending[job.key];sourceActive--;
     c.forEach(function(cb){try{cb(result);}catch(e){}});
@@ -578,7 +639,7 @@ function BLMain(object) {
                                         data.bl_title,
 
                                     component:
-                                        'bl_test_full_t34',
+                                        'bl_test_full_t35',
 
                                     bl_params:
                                         data.bl_params,
@@ -654,7 +715,7 @@ function addMenuButton() {
 
     if (
         menu.find(
-            '.menu__item[data-sid="bl-test-t34"]'
+            '.menu__item[data-sid="bl-test-t35"]'
         ).length
     ) return;
 
@@ -663,15 +724,15 @@ function addMenuButton() {
 
         '<li ' +
         'class="menu__item selector" ' +
-        'data-action="bl_test_action_t34" ' +
-        'data-sid="bl-test-t34">' +
+        'data-action="bl_test_action_t35" ' +
+        'data-sid="bl-test-t35">' +
 
         '<div class="menu__ico">' +
         BL_CONFIG.bl.icon +
         '</div>' +
 
         '<div class="menu__text">' +
-        'BL TEST T3.4' +
+        'BL TEST T3.5' +
         '</div>' +
 
         '</li>'
@@ -686,10 +747,10 @@ function addMenuButton() {
             Lampa.Activity
                 .push({
 
-                    title: 'BL TEST T3.4',
+                    title: 'BL TEST T3.5',
 
                     component:
-                        'bl_test_main_t34',
+                        'bl_test_main_t35',
 
                     page: 1
                 });
@@ -706,16 +767,16 @@ function addMenuButton() {
    ========================= */
 
 function startPlugin() {
-    try { Lampa.Noty.show('BL TEST T3.4'); } catch(e) {}
+    try { Lampa.Noty.show('BL TEST T3.5'); } catch(e) {}
 
 
     Lampa.Component.add(
-        'bl_test_main_t34',
+        'bl_test_main_t35',
         BLMain
     );
 
     Lampa.Component.add(
-        'bl_test_full_t34',
+        'bl_test_full_t35',
         BLFull
     );
 
