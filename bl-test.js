@@ -1,13 +1,13 @@
-/* BL TEST | T3.3 | 2026-12-12 */
+/* BL TEST | T3.4 | 2026-12-12 */
 (function () {
 'use strict';
 
-if (window.plugin_bl_test_t33) return;
-window.plugin_bl_test_t33 = true;
+if (window.plugin_bl_test_t34) return;
+window.plugin_bl_test_t34 = true;
 
 var BL_CONFIG = {
     bl: {
-        title: 'BL TEST',
+        title: 'BL TEST T3.4',
 
         icon:
             '<svg viewBox="0 0 24 24" fill="currentColor">' +
@@ -578,7 +578,7 @@ function BLMain(object) {
                                         data.bl_title,
 
                                     component:
-                                        'bl_test_full_t33',
+                                        'bl_test_full_t34',
 
                                     bl_params:
                                         data.bl_params,
@@ -654,7 +654,7 @@ function addMenuButton() {
 
     if (
         menu.find(
-            '.menu__item[data-sid="bl-test-t33"]'
+            '.menu__item[data-sid="bl-test-t34"]'
         ).length
     ) return;
 
@@ -663,15 +663,15 @@ function addMenuButton() {
 
         '<li ' +
         'class="menu__item selector" ' +
-        'data-action="bl_test_action_t33" ' +
-        'data-sid="bl-test-t33">' +
+        'data-action="bl_test_action_t34" ' +
+        'data-sid="bl-test-t34">' +
 
         '<div class="menu__ico">' +
         BL_CONFIG.bl.icon +
         '</div>' +
 
         '<div class="menu__text">' +
-        'BL TEST' +
+        'BL TEST T3.4' +
         '</div>' +
 
         '</li>'
@@ -686,10 +686,10 @@ function addMenuButton() {
             Lampa.Activity
                 .push({
 
-                    title: 'BL TEST',
+                    title: 'BL TEST T3.4',
 
                     component:
-                        'bl_test_main_t33',
+                        'bl_test_main_t34',
 
                     page: 1
                 });
@@ -706,14 +706,16 @@ function addMenuButton() {
    ========================= */
 
 function startPlugin() {
+    try { Lampa.Noty.show('BL TEST T3.4'); } catch(e) {}
+
 
     Lampa.Component.add(
-        'bl_test_main_t33',
+        'bl_test_main_t34',
         BLMain
     );
 
     Lampa.Component.add(
-        'bl_test_full_t33',
+        'bl_test_full_t34',
         BLFull
     );
 
