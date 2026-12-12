@@ -1,11 +1,11 @@
-/* BL TEST T4.6 | 2026-12-12 | source-first experimental catalog */
+/* BL TEST T4.7 | 2026-12-12 | source-first experimental catalog */
 (function(){
 'use strict';
-if(window.plugin_bl_test_t46)return;
-window.plugin_bl_test_t46=true;
-var version='BL TEST T4.6';
+if(window.plugin_bl_test_t47)return;
+window.plugin_bl_test_t47=true;
+var version='BL TEST T4.7';
 var sources=[
- {name:'MyBLWatch',url:'https://myblwatch.com/catalog',host:'myblwatch.com'},
+ {name:'MyBLWatch',url:'https://myblwatch.com/catalog?sort=new',host:'myblwatch.com'},
  {name:'DoramaLand',url:'https://dorama.land/tags/tayskie-lakorny-p',host:'dorama.land'}
 ];
 function url(v,b){try{if(!v)return null;var u=new URL(v,b);return u.protocol==='https:'?u:null;}catch(e){return null;}}
@@ -29,7 +29,7 @@ function links(doc,base,source){
  if(!t)return;
  seen[u.href]=true;
  var pic=url(im.getAttribute('data-src')||im.getAttribute('src'),base);
- out.push({title:t,picture:pic?pic.href:'',url:u.href});
+ var context=a.parentElement?a.parentElement.textContent:'';var yr=t.match(/\b(19\d{2}|20\d{2})\b/)||context.match(/\b(19\d{2}|20\d{2})\b/);out.push({title:t,picture:pic?pic.href:'',url:u.href,year:yr?Number(yr[1]):0});
  });return out;
 }
 function verify(doc,c,source){
@@ -56,13 +56,13 @@ function verify(doc,c,source){
  if(source.host==='dorama.land')t=t.replace(/\s+(?:лакорн|дорама|сериал)\s*\(?(\d{4})\)?(?:\s+смотреть.*)?$/i,' ($1)').replace(/\s+смотреть онлайн.*$/i,'');
  var yr=t.match(/\b(19\d{2}|20\d{2})\b/);
  var pic=doc.querySelector('meta[property="og:image"]'),desc=doc.querySelector('meta[name="description"]'),p=pic&&url(pic.content,c.url);
- return {title:t,picture:c.picture||(p?p.href:''),url:c.url,description:desc?desc.content:'',source:source.name,year:yr?Number(yr[1]):0};
+ return {title:t,picture:c.picture||(p?p.href:''),url:c.url,description:desc?desc.content:'',source:source.name,year:yr?Number(yr[1]):(c.year||0)};
 }
 function nextPage(doc,base,source){
- var current=url(base,base),p=Number(current.searchParams.get('page')||1),next=null;
+ var current=url(base,base),p=Number(current.searchParams.get('page')||1),next=null; if(!current)return null;
  Array.prototype.forEach.call(doc.querySelectorAll('a[href]'),function(a){
  var u=url(a.getAttribute('href'),base);
- if(u&&u.hostname===source.host&&u.pathname===current.pathname&&Number(u.searchParams.get('page'))===p+1)next=u.href;
+ if(u&&u.hostname===source.host&&u.pathname===current.pathname&&Number(u.searchParams.get('page'))===p+1){current.searchParams.forEach(function(v,k){if(k!=='page'&&!u.searchParams.has(k))u.searchParams.set(k,v);});next=u.href;}
  });return next;
 }
 var pageCache={},pending={},cacheKey='bl_test_t45_verified';
@@ -77,7 +77,7 @@ function getPage(src,address,cb,early){
  if(!doc)return finish(null);
  var cards=links(doc,base,src),next=nextPage(doc,base,src),found=[],i=0,active=0,preview=false,failed=0;
  function pump(){
- while(active<3&&i<cards.length){
+ while(active<5&&i<cards.length){
  (function(c,pos){active++;function done(d){active--;if(!d)failed++;var item=verify(d,c,src);if(item){item.position=pos;found.push(item);}
  if(early&&!preview&&found.length>=14){preview=true;early({found:found.slice().sort(function(a,b){return a.position-b.position;}),next:next});}
  pump();}fetch(c.url,function(d){if(d)done(d);else fetch(c.url,done);});})(cards[i],i);i++;
@@ -87,31 +87,31 @@ function getPage(src,address,cb,early){
  pump();
  });
 }
-function nativeCard(c){return {id:c.url,name:c.title.replace(/\s*\(\d{4}\)\s*$/,''),title:c.title.replace(/\s*\(\d{4}\)\s*$/,''),first_air_date:c.year?c.year+'-01-01':'',img:c.picture,poster:c.picture,background_image:c.picture,overview:c.description,source:'bl_test_t46',bl_item:c};}
+function nativeCard(c){return {id:c.url,name:c.title.replace(/\s*\(\d{4}\)\s*$/,''),title:c.title.replace(/\s*\(\d{4}\)\s*$/,''),first_air_date:c.year?c.year+'-01-01':'',img:c.picture,poster:c.picture,background_image:c.picture,overview:c.description,source:'bl_test_t47',bl_item:c};}
 function subset(list,key){var a=list.slice();if(key==='year')return a.filter(function(c){return c.year===new Date().getFullYear();});if(key==='new')return a.filter(function(c){return c.year===new Date().getFullYear();}).sort(function(x,y){return x.position-y.position;});return a;}
-function openNative(c){if(c&&c.bl_search){Lampa.Activity.push({title:'Поиск BL',component:'bl_test_main_t46',page:1,search:true});return;}if(!c||!c.bl_item)return;Lampa.Activity.push({title:c.name,component:'bl_test_detail_t46',page:1,item:c.bl_item});}
+function openNative(c){if(c&&c.bl_search){Lampa.Activity.push({title:'Поиск BL',component:'bl_test_main_t47',page:1,search:true});return;}if(!c||!c.bl_item)return;Lampa.Activity.push({title:c.name,component:'bl_test_detail_t47',page:1,item:c.bl_item});}
 function NativeMain(object){
  var comp=Lampa.Maker.make('Main',object),built=false,dead=false;
  var sections=[{title:'🔥 Новые BL — '+new Date().getFullYear(),key:'new'},{title:'🆕 BL '+new Date().getFullYear(),key:'year'},{title:'⭐ Популярные BL (порядок источника)',key:'popular'},{title:'❤️ Все BL',key:'all'}];
  comp.use({
  onCreate:function(){var self=this;self.activity.loader(true);
- function show(page){if(dead||built||!page)return;built=true;self.activity.loader(false);var rows=sections.map(function(sec){return {title:sec.title,results:subset(page.found,sec.key).map(nativeCard),bl_title:sec.title,bl_key:sec.key,page:1,total_pages:page.next?2:1,total_results:page.found.length,params:{items:{view:7}}};});rows.push({title:'Поиск и источники',results:[{id:'bl-search',name:'Поиск BL',bl_search:true,source:'bl_test_t46'}],page:1,total_pages:1,total_results:1});self.build(rows);}
+ function show(page){if(dead||built||!page)return;built=true;self.activity.loader(false);var rows=sections.map(function(sec){return {title:sec.title,results:subset(page.found,sec.key).map(nativeCard),bl_title:sec.title,bl_key:sec.key,page:1,total_pages:page.next?2:1,total_results:page.found.length,params:{items:{view:7}}};});rows.push({title:'Поиск и источники',results:[{id:'bl-search',name:'Поиск BL',bl_search:true,source:'bl_test_t47'}],page:1,total_pages:1,total_results:1});self.build(rows);}
  getPage(sources[0],sources[0].url,function(page){if(!page){self.activity.loader(false);Lampa.Noty.show('MyBLWatch недоступен');return;}show(page);});
  },
- onInstance:function(line,data){line.use({onMore:function(){if(!data.bl_key){openNative({bl_search:true});return;}Lampa.Activity.push({title:data.bl_title,component:'bl_test_section_t46',page:1,category:data.bl_key});},onInstance:function(card,cardData){card.use({onEnter:function(){openNative(cardData);}});}});}
+ onInstance:function(line,data){line.use({onMore:function(){if(!data.bl_key){openNative({bl_search:true});return;}Lampa.Activity.push({title:data.bl_title,component:'bl_test_section_t47',page:1,category:data.bl_key});},onInstance:function(card,cardData){card.use({onEnter:function(){openNative(cardData);}});}});}
  });
  var destroy=comp.destroy; if(typeof destroy==='function')comp.destroy=function(){dead=true;return destroy.apply(comp,arguments);};
  return comp;
 }
 function makeFeed(src,address,category,reader){
- var next=address,seenPages={},seenItems={},queue=[],ended=false,busy=false,failed=false,number=0;
+ var next=address,seenPages={},seenItems={},queue=[],ended=false,busy=false,failed=false,number=0,delivered=0;
  function take(ok,fail){
  if(busy)return fail('busy');
  busy=true;
  function deliver(){
  busy=false;number++;
- var items=queue.splice(0,28);
- ok({results:items.map(nativeCard),page:number,total_pages:ended&&!queue.length?number:number+1,total_results:items.length+(ended&&!queue.length?0:28)});
+ var items=queue.splice(0,28);delivered+=items.length;
+ ok({results:items.map(nativeCard),page:number,total_pages:ended&&!queue.length?number:number+1,total_results:ended&&!queue.length?delivered:Math.max(delivered+queue.length+28,number*28+28)});
  }
  function advance(){
  if(queue.length>=28||ended)return deliver();
@@ -123,7 +123,7 @@ function makeFeed(src,address,category,reader){
  subset(page.found,category).forEach(function(c){if(!seenItems[c.url]){seenItems[c.url]=true;queue.push(c);}});
  if(!next||seenPages[next])ended=true;
  if(page.failed)failed=true;
- if(queue.length>=14&&number===0)return deliver();
+ if(queue.length>=28&&number===0)return deliver();
  if(queue.length&&ended)return deliver();
  setTimeout(advance,0);
  });
@@ -141,9 +141,12 @@ function NativeSection(object){
  return self.render();
  };
  comp.nextPageReuest=function(next,resolve,reject){feed.take(function(json){if(!dead)resolve(json);},function(){if(!dead)reject();});};
- if(typeof comp.use==='function')comp.use({onInstance:function(card,data){if(card&&typeof card.use==='function')card.use({onEnter:function(){openNative(data);}});}});
- var original=comp.card;
- if(typeof original==='function')comp.card=function(data){var card=original.apply(this,arguments);if(card&&typeof card.use==='function')card.use({onEnter:function(){openNative(data);}});return card;};
+ // InteractionCategory uses onEnter(card, data), unlike Maker Main.
+ comp.onEnter=function(card,data){
+ var c=data&&data.bl_item?data:card&&card.bl_item?card:null;
+ if(c)openNative(c);
+ else Lampa.Noty.show('Карточка BL не распознана');
+ };
  var destroy=comp.destroy;if(typeof destroy==='function')comp.destroy=function(){dead=true;return destroy.apply(comp,arguments);};
  return comp;
 }
@@ -258,15 +261,15 @@ function Screen(object){
  this.destroy=function(){dead=true;serial++;root.remove();};
 }
 function init(){
- Lampa.Component.add('bl_test_main_t46',Screen);
- Lampa.Component.add('bl_test_native_t46',NativeMain);
- Lampa.Component.add('bl_test_section_t46',NativeSection);
- Lampa.Component.add('bl_test_detail_t46',Screen);
+ Lampa.Component.add('bl_test_main_t47',Screen);
+ Lampa.Component.add('bl_test_native_t47',NativeMain);
+ Lampa.Component.add('bl_test_section_t47',NativeSection);
+ Lampa.Component.add('bl_test_detail_t47',Screen);
  function add(){
  var m=$('.menu .menu__list').eq(0);
- if(!m.length||m.find('[data-sid="bl-test-t46"]').length)return;
- var b=$('<li class="menu__item selector" data-sid="bl-test-t46"><div class="menu__text">BL TEST T4.6</div></li>');
- b.on('hover:enter',function(){Lampa.Activity.push({title:version,component:'bl_test_native_t46',page:1});});m.append(b);
+ if(!m.length||m.find('[data-sid="bl-test-t47"]').length)return;
+ var b=$('<li class="menu__item selector" data-sid="bl-test-t47"><div class="menu__text">BL TEST T4.7</div></li>');
+ b.on('hover:enter',function(){Lampa.Activity.push({title:version,component:'bl_test_native_t47',page:1});});m.append(b);
  }
  add();setInterval(add,4000);Lampa.Noty.show(version);
 }
