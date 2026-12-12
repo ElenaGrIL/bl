@@ -1,13 +1,12 @@
-/* Dorama BL TEST | T2.2 | 2026-12-12 */
+/* Dorama BL TEST | T4.0 | 2026-12-12 */
 (function(){
 'use strict';
 
-var version='T2.2', panel=null, generation=0, screen=null, screenBack=null;
+var version='T4.0', panel=null, generation=0, screen=null, screenBack=null;
 
 var sites=[
  {name:'MyBLWatch',search:'https://myblwatch.com/catalog?q=',host:/^myblwatch\.com$/i},
- {name:'DoramaLand',search:'https://dorama.land/search?q=',host:/^dorama\.land$/i},
- {name:'LakornLand',search:'https://m.lakornland.top/search?text=',host:/^(m\.lakornland\.top|lakorn\.land)$/i}
+ {name:'DoramaLand',search:'https://dorama.land/search?q=',host:/^dorama\.land$/i}
 ];
 
 function norm(s){
@@ -417,11 +416,78 @@ function custom(){
  });
 }
 
+// T4.0: scoped experimental integration with the existing Online Mod list.
+function currentCard(){
+ try{
+  var a=Lampa.Activity.active()||{};
+  return a.card||a.movie||(a.activity&&(a.activity.card||a.activity.movie))||{};
+ }catch(e){return {};}
+}
+function cardQuery(c){
+ return String(c.title||c.name||c.original_title||c.original_name||'').trim();
+}
+function openCard(c){
+ var q=cardQuery(c);
+ if(!q){msg('Dorama BL: карточка не найдена');return;}
+ if(Lampa.Select&&typeof Lampa.Select.close==='function')Lampa.Select.close();
+ if(typeof Lampa.Controller.toContent==='function')Lampa.Controller.toContent();
+ Lampa.Activity.push({url:'',title:'Dorama BL TEST '+version+' — '+q,component:'doramabl_test_screen',page:1,query:q,movie:c});
+}
+function injectOnline(){
+ if(panel)return;
+ var roots=document.querySelectorAll('.selectbox,.selectbox__content,.scroll__body,.settings-param__items');
+ var names=['kodik','filmix','hdrezka','cdnvideohub'];
+ var labels=document.querySelectorAll('div,span');
+ var online=false;
+ for(var i=0;i<labels.length;i++){
+  if(labels[i].offsetParent&&norm(labels[i].textContent)==='онлайн мод'){online=true;break;}
+ }
+ if(!online)return;
+ for(var j=0;j<roots.length;j++){
+  var r=roots[j];
+  if(!r.offsetParent||r.querySelector('.doramabl-t40-online'))continue;
+  var rows=r.querySelectorAll('.selector'),sample=null,hits={};
+  for(var k=0;k<rows.length;k++){
+   var n=norm(rows[k].textContent);
+   if(names.indexOf(n)>=0){hits[n]=true;if(!sample)sample=rows[k];}
+  }
+  if(Object.keys(hits).length<2||!sample||!sample.parentNode)continue;
+  var c=currentCard();
+  if(!cardQuery(c))continue;
+  var parent=sample.parentNode;
+  if(parent.querySelector('.doramabl-t40-online'))return;
+  var row=sample.cloneNode(false);
+  row.removeAttribute('id');
+  row.className=String(row.className).replace(/\b(selected|active|focus)\b/g,'')+' doramabl-t40-online';
+  row.textContent='Dorama BL TEST '+version;
+  var busy=false;
+  function enter(e){
+   if(e){e.preventDefault();e.stopPropagation();}
+   if(busy)return;busy=true;
+   var selected=currentCard();
+   if(!cardQuery(selected))selected=c;
+   openCard(selected);
+  }
+  $(row).on('hover:enter',enter);
+  parent.appendChild(row);
+  return;
+ }
+}
+function watchOnline(){
+ if(!window.MutationObserver)return;
+ var timer;
+ new MutationObserver(function(){
+  clearTimeout(timer);timer=setTimeout(injectOnline,80);
+ }).observe(document.body,{childList:true,subtree:true});
+ injectOnline();
+}
+
 function init(){
 
- if(window.doramabl_test_t22)return;
+ if(window.doramabl_test_t40)return;
 
- window.doramabl_test_t22=true;
+ window.doramabl_test_t40=true;
+ try{msg('Dorama BL TEST '+version);}catch(e){}
  Lampa.Component.add('doramabl_test_screen',TestScreen);
 
  Lampa.SettingsApi.addComponent({
@@ -442,6 +508,7 @@ function init(){
   },
   onChange:custom
  });
+ watchOnline();
 }
 
 if(window.Lampa){
