@@ -1,8 +1,8 @@
-/* Dorama BL TEST | T4.2 | 2026-12-12 */
+/* Dorama BL TEST | T4.3 | 2026-12-12 */
 (function(){
 'use strict';
 
-var version='T4.2', panel=null, generation=0, screen=null, screenBack=null;
+var version='T4.3', panel=null, generation=0, screen=null, screenBack=null;
 
 var sites=[
  {name:'MyBLWatch',search:'https://myblwatch.com/catalog?q=',host:/^myblwatch\.com$/i},
@@ -144,26 +144,13 @@ function TestScreen(object){
  };
 }
 
-function exactTitle(value,query){
- function key(v){return norm(v).replace(/[!?.:：,，«»"“”‘’]/g,'').replace(/\s+/g,' ').trim();}
- var a=key(value),b=key(query);
- if(!b)return false;
- if(a===b)return true;
- return key(String(value||'').replace(/\s*\(\d{4}\)\s*$/,''))===b;
-}
-function matchesAnchor(a,query){
- var im=a.querySelector('img');
- return [a.textContent,a.getAttribute('title'),a.getAttribute('aria-label'),im&&im.getAttribute('alt')].some(function(v){
-  return exactTitle(v,query);
- });
-}
 function cards(doc,query,base,s,index){
  var out=[],seen={};
 
  Array.prototype.forEach.call(
  doc.querySelectorAll('a[href]'),function(a){
 
-  if(!matchesAnchor(a,query))return;
+  if(norm(label(a)).indexOf(norm(query))<0)return;
 
   var u=resolve(a.getAttribute('href'),base,s);
 
@@ -279,19 +266,24 @@ function start(query,exit,movie){
    list.forEach(function(v){
     [v,v.replace(/ё/g,'е').replace(/Ё/g,'Е')].forEach(function(n){if(n&&!seen['$'+n]){seen['$'+n]=true;queue.push(n);}});
    });
-   var errors=0;
+   var errors=0,report=[],fallback=[];
    function attempt(i){
-    if(i>=queue.length){msg(errors===queue.length?'Ошибка сети':'Карточки не найдены');return sources();}
+    if(i>=queue.length){
+     var rows=report.map(function(t){return {title:t};});
+     menu(s.name+' — результаты поиска',rows,function(){},sources);
+     return;
+    }
     menu(s.name+' — поиск: '+queue[i],[],function(){},sources);
     get(s.search+encodeURIComponent(queue[i]),s,function(h,base){
      try{
       var doc=parse(h),found=cards(doc,queue[i],base,s,index);
+      report.push(queue[i]+' — найдено: '+found.length);
       if(!found.length)return attempt(i+1);
       function show(){menu(s.name,found,function(c){episodes(c,doc,base,s,index,show);},sources);}
       if(found.length===1&&!movie)episodes(found[0],doc,base,s,index,sources);
       else show();
-     }catch(e){errors++;attempt(i+1);}
-    },function(){errors++;attempt(i+1);});
+     }catch(e){errors++;report.push(queue[i]+' — '+e.message);attempt(i+1);}
+    },function(e){errors++;report.push(queue[i]+' — '+e);attempt(i+1);});
    }
    attempt(0);
   }
@@ -434,7 +426,7 @@ function custom(){
  });
 }
 
-// T4.2: scoped experimental integration with the existing Online Mod list.
+// T4.3: scoped experimental integration with the existing Online Mod list.
 function currentCard(){
  try{
   var a=Lampa.Activity.active()||{};
@@ -463,7 +455,7 @@ function injectOnline(){
  if(!online)return;
  for(var j=0;j<roots.length;j++){
   var r=roots[j];
-  if(!r.offsetParent||r.querySelector('.doramabl-t42-online'))continue;
+  if(!r.offsetParent||r.querySelector('.doramabl-t43-online'))continue;
   var rows=r.querySelectorAll('.selector'),sample=null,hits={};
   for(var k=0;k<rows.length;k++){
    var n=norm(rows[k].textContent);
@@ -473,10 +465,10 @@ function injectOnline(){
   var c=currentCard();
   if(!cardQuery(c))continue;
   var parent=sample.parentNode;
-  if(parent.querySelector('.doramabl-t42-online'))return;
+  if(parent.querySelector('.doramabl-t43-online'))return;
   var row=sample.cloneNode(false);
   row.removeAttribute('id');
-  row.className=String(row.className).replace(/\b(selected|active|focus)\b/g,'')+' doramabl-t42-online';
+  row.className=String(row.className).replace(/\b(selected|active|focus)\b/g,'')+' doramabl-t43-online';
   row.textContent='Dorama BL TEST '+version;
   var busy=false;
   function enter(e){
@@ -502,9 +494,9 @@ function watchOnline(){
 
 function init(){
 
- if(window.doramabl_test_t42)return;
+ if(window.doramabl_test_t43)return;
 
- window.doramabl_test_t42=true;
+ window.doramabl_test_t43=true;
  setTimeout(function(){try{msg('Dorama BL TEST '+version);}catch(e){}},2500);
  Lampa.Component.add('doramabl_test_screen',TestScreen);
 
