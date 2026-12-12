@@ -1,8 +1,8 @@
-/* Dorama BL TEST | T2.1 | 2026-12-12 */
+/* Dorama BL TEST | T2.2 | 2026-12-12 */
 (function(){
 'use strict';
 
-var version='T2.1', panel=null, key=null, generation=0;
+var version='T2.2', panel=null, generation=0, screen=null, screenBack=null;
 
 var sites=[
  {name:'MyBLWatch',search:'https://myblwatch.com/catalog?q=',host:/^myblwatch\.com$/i},
@@ -70,87 +70,79 @@ function get(address,s,ok,fail){
 
 function clear(){
  generation++;
-
- if(key)document.removeEventListener('keydown',key,true);
-
- key=null;
-
- if(panel&&panel.parentNode)
-  panel.parentNode.removeChild(panel);
-
+ if(panel&&panel.parentNode)panel.parentNode.removeChild(panel);
  panel=null;
 }
 
-function backKey(e){
- return [8,27,461,10009].indexOf(e.keyCode||e.which)>=0;
+function activate(){
+ if(!screen)return;
+ Lampa.Controller.add('content',{
+  toggle:function(){
+   if(!screen)return;
+   Lampa.Controller.collectionSet(screen);
+   Lampa.Controller.collectionFocus(false,screen);
+  },
+  up:function(){Navigator.move('up');},
+  down:function(){Navigator.move('down');},
+  left:function(){Navigator.move('left');},
+  right:function(){Navigator.move('right');},
+  back:function(){if(screenBack)screenBack();}
+ });
+ Lampa.Controller.toggle('content');
 }
 
 function menu(title,items,choose,back){
  clear();
-
+ if(!screen)return;
+ screenBack=back;
  panel=document.createElement('div');
-
- panel.style.cssText='position:fixed;left:36%;right:4%;top:12%;bottom:6%;z-index:90000;background:#181c23;color:white;padding:1em;overflow:auto;border-radius:8px';
-
- document.body.appendChild(panel);
-
+ panel.style.cssText='padding:1em 2em;box-sizing:border-box;min-height:100%;background:#181c23;color:white';
+ screen[0].appendChild(panel);
  var head=document.createElement('h2');
  head.textContent=title;
  panel.appendChild(head);
-
  items=[{title:'← Назад',back:true}].concat(items);
-
- var rows=[],pos=items.length>1?1:0;
-
- function draw(){
-  rows.forEach(function(r,i){
-   r.style.background=i===pos?'#485568':'#303640';
-   r.style.border=i===pos?'2px solid white':'2px solid transparent';
-  });
-
-  if(rows[pos])rows[pos].scrollIntoView(false);
- }
-
- function enter(i){
-  if(items[i].back)back();
-  else choose(items[i]);
- }
-
- items.forEach(function(item,i){
+ items.forEach(function(item){
   var r=document.createElement('div');
-
+  r.className='selector';
   r.textContent=item.title;
-
-  r.style.cssText='padding:.7em;margin:.3em 0;font-size:1.15em;border-radius:6px;cursor:pointer';
-
-  r.onclick=function(e){
-   e.stopPropagation();
-   enter(i);
-  };
-
+  r.style.cssText='padding:.7em;margin:.3em 0;font-size:1.15em;border-radius:6px;cursor:pointer;background:#303640';
+  $(r).on('hover:enter',function(){
+   if(item.back)back();
+   else choose(item);
+  });
+  $(r).on('hover:focus',function(){
+   if(r.scrollIntoView)r.scrollIntoView(false);
+  });
   panel.appendChild(r);
-  rows.push(r);
  });
+ activate();
+}
 
- key=function(e){
-  var c=e.keyCode||e.which;
-
-  if(!backKey(e)&&[38,40,37,39,13].indexOf(c)<0)return;
-
-  e.preventDefault();
-  e.stopImmediatePropagation();
-
-  if(backKey(e))return back();
-  if(c===13)return enter(pos);
-
-  pos=Math.max(0,Math.min(items.length-1,
-  pos+((c===38||c===37)?-1:1)));
-
-  draw();
+function TestScreen(object){
+ var root=$('<div class="doramabl-t22-screen"></div>');
+ root.css({height:'100%',overflow:'auto',background:'#181c23'});
+ var started=false;
+ this.create=function(){return root;};
+ this.render=function(){return root;};
+ this.start=function(){
+  screen=root;
+  if(!started){
+   started=true;
+   start(object.query,function(){Lampa.Activity.backward();});
+  }else activate();
  };
-
- document.addEventListener('keydown',key,true);
- draw();
+ this.stop=function(){};
+ this.pause=function(){};
+ this.empty=function(){};
+ this.destroy=function(){
+  if(screen===root){
+   clear();
+   screen=null;
+   screenBack=null;
+  }
+  root.remove();
+ };
 }
 
 function cards(doc,query,base,s,index){
@@ -391,74 +383,46 @@ function play(s,ep,back){
 }
 
 function player(address,back){
-
  clear();
-
+ if(!screen)return;
+ screenBack=back;
  panel=document.createElement('div');
-
- panel.style.cssText='position:fixed;inset:0;left:0;right:0;top:0;bottom:0;background:black;z-index:999999';
-
+ panel.style.cssText='position:relative;width:100%;height:82vh;background:black';
  var f=document.createElement('iframe');
-
  f.src=address;
  f.style.cssText='width:100%;height:100%;border:0';
-
  f.setAttribute('allowfullscreen','true');
-
- f.setAttribute('allow',
- 'autoplay; fullscreen; picture-in-picture');
-
+ f.setAttribute('allow','autoplay; fullscreen; picture-in-picture');
  var x=document.createElement('div');
-
+ x.className='selector';
  x.textContent='← Назад';
-
  x.style.cssText='position:absolute;right:15px;top:10px;background:#333;color:white;padding:10px 20px;font-size:26px;cursor:pointer;z-index:2';
-
- x.onclick=back;
-
+ $(x).on('hover:enter',back);
  panel.appendChild(f);
  panel.appendChild(x);
- document.body.appendChild(panel);
-
- key=function(e){
-  if(backKey(e)){
-   e.preventDefault();
-   e.stopImmediatePropagation();
-   back();
-  }
- };
-
- document.addEventListener('keydown',key,true);
+ screen[0].appendChild(panel);
+ activate();
 }
 
 function custom(){
-
- var p=Lampa.Controller.enabled();
- var name=p&&p.name||'settings_component';
-
- function exit(){
-  clear();
-  Lampa.Controller.toggle(name);
- }
-
- Lampa.Input.edit({
-  value:'',
-  free:true
- },function(q){
-
-  exit();
-
+ Lampa.Input.edit({value:'',free:true},function(q){
   q=String(q||'').trim();
-
-  if(q)start(q,exit);
+  if(!q)return;
+  if(typeof Lampa.Controller.toContent==='function')
+   Lampa.Controller.toContent();
+  Lampa.Activity.push({
+   url:'',title:'Dorama BL TEST — '+q,
+   component:'doramabl_test_screen',page:1,query:q
+  });
  });
 }
 
 function init(){
 
- if(window.doramabl_test_t21)return;
+ if(window.doramabl_test_t22)return;
 
- window.doramabl_test_t21=true;
+ window.doramabl_test_t22=true;
+ Lampa.Component.add('doramabl_test_screen',TestScreen);
 
  Lampa.SettingsApi.addComponent({
   component:'doramabl_test',
