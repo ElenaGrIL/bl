@@ -1,9 +1,9 @@
-/* BL TEST | T3.0 | 2026-12-12 */
+/* BL TEST | T3.1 | 2026-12-12 */
 (function () {
 'use strict';
 
-if (window.plugin_bl_test_t30) return;
-window.plugin_bl_test_t30 = true;
+if (window.plugin_bl_test_t31) return;
+window.plugin_bl_test_t31 = true;
 
 var BL_CONFIG = {
     bl: {
@@ -132,51 +132,51 @@ function makeUrl(params, page) {
 }
 
 
-function loadPage(
-    params,
-    page,
-    success,
-    error
-) {
-
-    var network =
-        new Lampa.Reguest();
-
-    network.silent(
-        makeUrl(
-            params,
-            page
-        ),
-
-        function (json) {
-
-            if (
-                json &&
-                json.results
-            ) {
-
-                json.results
-                    .forEach(
-                        function (item) {
-                            item.source = 'tmdb';
-                            item.media_type = params.bl_media === 'movie' ? 'movie' : 'tv';
-                            item.bl_original_name = item.original_name || item.original_title || '';
-                            item.bl_display_name = item.name || item.title || item.bl_original_name;
-                        }
-                    );
-            }
-
-            success(json);
-        },
-
-        function () {
-
-            if (error)
-                error();
-        }
-    );
+// One English discovery page only if the Russian page has untranslated titles.
+// Match by TMDB ID, never by position or transliteration.
+function enrichPage(json,english,params){
+ var byId={};
+ ((english&&english.results)||[]).forEach(function(item){byId['$'+item.id]=item;});
+ (json.results||[]).forEach(function(item){
+  var movie=params.bl_media==='movie', field=movie?'title':'name';
+  var original=item.original_name||item.original_title||'';
+  var local=item[field]||'', en=byId['$'+item.id]||{};
+  var englishName=en[field]||'';
+  var translated=local&&(/[А-Яа-яЁё]/.test(local)||local!==original);
+  // The API may return the original script when no translation exists.
+  var display=translated?local:(englishName||local||original);
+  item.source='tmdb';
+  item.media_type=movie?'movie':'tv';
+  item.bl_original_name=original;
+  item.bl_display_name=display;
+  item.bl_names=[local,englishName,original].filter(function(v,i,arr){return v&&arr.indexOf(v)===i;});
+  item[field]=display;
+  item.bl_year=String(item.first_air_date||item.release_date||'').slice(0,4);
+ });
+ return json;
 }
-
+function loadPage(params,page,success,error){
+ var network=new Lampa.Reguest();
+ network.silent(makeUrl(params,page),function(json){
+  if(!json||!Array.isArray(json.results)){if(error)error();return;}
+  var field=params.bl_media==='movie'?'title':'name';
+  var needs=json.results.some(function(item){
+   var name=item[field]||'', original=item.original_name||item.original_title||'';
+   return !name||(!/[А-Яа-яЁё]/.test(name)&&name===original);
+  });
+  if(!needs)return success(enrichPage(json,null,params));
+  var second=new Lampa.Reguest(),done=false;
+  function finish(english){
+   if(done)return;
+   done=true;
+   success(enrichPage(json,english,params));
+  }
+  try{
+   second.timeout(6000);
+   second.silent(makeUrl(params,page).replace('language=ru-RU','language=en-US'),finish,function(){finish(null);});
+  }catch(e){finish(null);}
+ },function(){if(error)error();});
+}
 
 /* =========================
    ПОЛНЫЙ КАТАЛОГ
@@ -393,7 +393,7 @@ function BLMain(object) {
                                         data.bl_title,
 
                                     component:
-                                        'bl_test_full_t30',
+                                        'bl_test_full_t31',
 
                                     bl_params:
                                         data.bl_params,
@@ -473,7 +473,7 @@ function addMenuButton() {
 
     if (
         menu.find(
-            '.menu__item[data-sid="bl-test-t30"]'
+            '.menu__item[data-sid="bl-test-t31"]'
         ).length
     ) return;
 
@@ -482,8 +482,8 @@ function addMenuButton() {
 
         '<li ' +
         'class="menu__item selector" ' +
-        'data-action="bl_test_action_t30" ' +
-        'data-sid="bl-test-t30">' +
+        'data-action="bl_test_action_t31" ' +
+        'data-sid="bl-test-t31">' +
 
         '<div class="menu__ico">' +
         BL_CONFIG.bl.icon +
@@ -508,7 +508,7 @@ function addMenuButton() {
                     title: 'BL TEST',
 
                     component:
-                        'bl_test_main_t30',
+                        'bl_test_main_t31',
 
                     page: 1
                 });
@@ -527,12 +527,12 @@ function addMenuButton() {
 function startPlugin() {
 
     Lampa.Component.add(
-        'bl_test_main_t30',
+        'bl_test_main_t31',
         BLMain
     );
 
     Lampa.Component.add(
-        'bl_test_full_t30',
+        'bl_test_full_t31',
         BLFull
     );
 
