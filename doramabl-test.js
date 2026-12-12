@@ -1,8 +1,8 @@
-/* Dorama BL TEST | T4.3 | 2026-12-12 */
+/* Dorama BL TEST | T4.4 | 2026-12-12 */
 (function(){
 'use strict';
 
-var version='T4.3', panel=null, generation=0, screen=null, screenBack=null;
+var version='T4.4', panel=null, generation=0, screen=null, screenBack=null;
 
 var sites=[
  {name:'MyBLWatch',search:'https://myblwatch.com/catalog?q=',host:/^myblwatch\.com$/i},
@@ -235,20 +235,41 @@ function aliases(c,q,d,en){
  base.forEach(add);
  return out.sort(function(a,b){function rank(v){return /[А-Яа-яЁё]/.test(v)?0:/[a-z]/i.test(v)?1:2;}return rank(a)-rank(b);});
 }
+// TVmaze public metadata API: lookup by external ID only.
+function mazeAliases(ids,cb){
+ var imdb=String(ids.imdb_id||''),tvdb=String(ids.tvdb_id||'');
+ var q=/^tt\d+$/.test(imdb)?'imdb='+imdb:/^\d+$/.test(tvdb)?'thetvdb='+tvdb:'';
+ if(!q)return cb([]);
+ var site={host:/^api\.tvmaze\.com$/i};
+ function json(url,done){
+  get(url,site,function(h){try{done(JSON.parse(h));}catch(e){done(null);}},function(){done(null);});
+ }
+ json('https://api.tvmaze.com/lookup/shows?'+q,function(show){
+  if(!show||!/^\d+$/.test(String(show.id)))return cb([]);
+  var ext=show.externals||{};
+  if(q.indexOf('imdb=')===0&&ext.imdb!==imdb)return cb([]);
+  if(q.indexOf('thetvdb=')===0&&String(ext.thetvdb)!==tvdb)return cb([]);
+  json('https://api.tvmaze.com/shows/'+show.id+'/akas',function(rows){
+   var out=[show.name];
+   if(Array.isArray(rows))rows.forEach(function(a){if(a.country&&a.country.code==='RU')out.unshift(a.name);else out.push(a.name);});
+   cb(out);
+  });
+ });
+}
 function fetchAliases(c,q,cb){
  var initial=aliases(c,q),id=c&&c.id;
  if(!/^\d+$/.test(String(id))||!Lampa.TMDB||!Lampa.Reguest)return cb(initial);
  if(c.source&&c.source!=='tmdb')return cb(initial);
  var type=c.media_type==='movie'||(!c.name&&c.title&&!c.first_air_date)?'movie':'tv';
  var d={},en={},left=2,done=false,timer;
- function finish(){if(done)return;done=true;clearTimeout(timer);cb(aliases(c,q,d,en));}
+ function finish(){if(done)return;done=true;clearTimeout(timer);var names=aliases(c,q,d,en);var ids=d.external_ids||en.external_ids||c.external_ids||c;mazeAliases(ids,function(extra){cb(aliases({bl_names:names.concat(extra)},q));});}
  function request(lang,extra,save){
   var ended=false;
   function end(v){if(ended)return;ended=true;if(v&&String(v.id)===String(id))save(v);if(--left===0)finish();}
   try{var r=new Lampa.Reguest();r.timeout(4000);r.silent(Lampa.TMDB.api(type+'/'+id+'?api_key='+encodeURIComponent(Lampa.TMDB.key())+'&language='+lang+extra),end,function(){end(null);});}catch(e){end(null);}
  }
  timer=setTimeout(finish,4500);
- request('ru-RU','&append_to_response=translations,alternative_titles',function(v){d=v;});
+ request('ru-RU','&append_to_response=translations,alternative_titles,external_ids',function(v){d=v;});
  request('en-US','',function(v){en=v;});
 }
 function start(query,exit,movie){
@@ -426,7 +447,7 @@ function custom(){
  });
 }
 
-// T4.3: scoped experimental integration with the existing Online Mod list.
+// T4.4: scoped experimental integration with the existing Online Mod list.
 function currentCard(){
  try{
   var a=Lampa.Activity.active()||{};
@@ -455,7 +476,7 @@ function injectOnline(){
  if(!online)return;
  for(var j=0;j<roots.length;j++){
   var r=roots[j];
-  if(!r.offsetParent||r.querySelector('.doramabl-t43-online'))continue;
+  if(!r.offsetParent||r.querySelector('.doramabl-t44-online'))continue;
   var rows=r.querySelectorAll('.selector'),sample=null,hits={};
   for(var k=0;k<rows.length;k++){
    var n=norm(rows[k].textContent);
@@ -465,10 +486,10 @@ function injectOnline(){
   var c=currentCard();
   if(!cardQuery(c))continue;
   var parent=sample.parentNode;
-  if(parent.querySelector('.doramabl-t43-online'))return;
+  if(parent.querySelector('.doramabl-t44-online'))return;
   var row=sample.cloneNode(false);
   row.removeAttribute('id');
-  row.className=String(row.className).replace(/\b(selected|active|focus)\b/g,'')+' doramabl-t43-online';
+  row.className=String(row.className).replace(/\b(selected|active|focus)\b/g,'')+' doramabl-t44-online';
   row.textContent='Dorama BL TEST '+version;
   var busy=false;
   function enter(e){
@@ -494,9 +515,9 @@ function watchOnline(){
 
 function init(){
 
- if(window.doramabl_test_t43)return;
+ if(window.doramabl_test_t44)return;
 
- window.doramabl_test_t43=true;
+ window.doramabl_test_t44=true;
  setTimeout(function(){try{msg('Dorama BL TEST '+version);}catch(e){}},2500);
  Lampa.Component.add('doramabl_test_screen',TestScreen);
 
