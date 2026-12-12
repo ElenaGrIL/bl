@@ -1,9 +1,9 @@
-/* BL TEST | T3.1 | 2026-12-12 */
+/* BL TEST | T3.2 | 2026-12-12 */
 (function () {
 'use strict';
 
-if (window.plugin_bl_test_t31) return;
-window.plugin_bl_test_t31 = true;
+if (window.plugin_bl_test_t32) return;
+window.plugin_bl_test_t32 = true;
 
 var BL_CONFIG = {
     bl: {
@@ -155,6 +155,87 @@ function enrichPage(json,english,params){
  });
  return json;
 }
+// T3.2: metadata by exact TMDB ID; bounded requests and session cache.
+var blDetailsCache={},blDetailsPending={},blQueue=[],blActive=0;
+function mergeNames(item,detail){
+ var movie=item.media_type==='movie',field=movie?'title':'name';
+ var names=(item.bl_names||[]).slice(),ru='',en='',ruAlt='',ruOverview='';
+ function add(v){if(typeof v==='string'&&v.trim()&&names.indexOf(v.trim())<0)names.push(v.trim());}
+ var translations=detail.translations&&detail.translations.translations||[];
+ translations.forEach(function(t){
+  var d=t.data||{},n=d[field]||d.title||d.name;
+  add(n);
+  if(t.iso_639_1==='ru'){
+   if(n&&(!ru||t.iso_3166_1==='RU'))ru=n;
+   if(d.overview&&(!ruOverview||t.iso_3166_1==='RU'))ruOverview=d.overview;
+  }
+  if(t.iso_639_1==='en'&&n&&(!en||t.iso_3166_1==='US'))en=n;
+ });
+ var alt=detail.alternative_titles||{};
+ (alt.results||alt.titles||[]).forEach(function(t){
+  add(t.title);
+  if(t.iso_3166_1==='RU'&&t.title&&/[А-Яа-яЁё]/.test(t.title)&&!ruAlt)ruAlt=t.title;
+ });
+ var old=item[field]||item.bl_display_name||'';
+ var original=item.original_name||item.original_title||item.bl_original_name||'';
+ add(old);add(original);add(detail[field]);
+ var display=ru||(/[А-Яа-яЁё]/.test(old)?old:'')||ruAlt||en||old||original;
+ item[field]=display;item.bl_display_name=display;item.bl_names=names;
+ if(ruOverview)item.overview=ruOverview;
+ if(detail.origin_country)item.origin_country=detail.origin_country;
+ if(detail.production_countries)item.production_countries=detail.production_countries;
+ return item;
+}
+function pumpDetails(){
+ while(blActive<3&&blQueue.length){
+  (function(job){
+   blActive++;
+   var done=false,timer;
+   function finish(data){
+    if(done)return;done=true;clearTimeout(timer);
+    if(data)blDetailsCache[job.key]=data;
+    var callbacks=blDetailsPending[job.key]||[];
+    delete blDetailsPending[job.key];blActive--;
+    callbacks.forEach(function(cb){try{cb(data);}catch(e){}});
+    pumpDetails();
+   }
+   timer=setTimeout(function(){finish(null);},4500);
+   try{
+    var r=new Lampa.Reguest();r.timeout(4000);
+    r.silent(Lampa.TMDB.api(job.type+'/'+job.id+'?api_key='+encodeURIComponent(Lampa.TMDB.key())+'&language=ru-RU&append_to_response=translations,alternative_titles'),function(d){finish(d&&String(d.id)===String(job.id)?d:null);},function(){finish(null);});
+   }catch(e){finish(null);}
+  })(blQueue.shift());
+ }
+}
+function lookupDetails(item,cb){
+ var type=item.media_type==='movie'?'movie':'tv',id=item.id,key=type+':'+id;
+ if(!/^\d+$/.test(String(id)))return cb(null);
+ if(blDetailsCache[key])return cb(blDetailsCache[key]);
+ if(blDetailsPending[key]){blDetailsPending[key].push(cb);return;}
+ if(blQueue.length>=24)return cb(null);
+ blDetailsPending[key]=[cb];blQueue.push({key:key,type:type,id:id});pumpDetails();
+}
+function enrichMissing(json,success){
+ var items=(json.results||[]).filter(function(item){return !/[А-Яа-яЁё]/.test(item.bl_display_name||'');});
+ // Bound each row to four metadata requests; do not hold catalog indefinitely.
+ items=items.slice(0,4);
+ if(!items.length)return success(json);
+ var left=items.length,done=false,timer=setTimeout(finish,5000);
+ function finish(){if(done)return;done=true;clearTimeout(timer);success(json);}
+ items.forEach(function(item){
+  lookupDetails(item,function(d){
+   if(!done&&d)mergeNames(item,d);
+   if(--left===0)finish();
+  });
+ });
+}
+function openBLCard(item){
+ lookupDetails(item,function(d){
+  if(d)mergeNames(item,d);
+  Lampa.Router.call('full',item);
+ });
+}
+
 function loadPage(params,page,success,error){
  var network=new Lampa.Reguest();
  network.silent(makeUrl(params,page),function(json){
@@ -164,12 +245,12 @@ function loadPage(params,page,success,error){
    var name=item[field]||'', original=item.original_name||item.original_title||'';
    return !name||(!/[А-Яа-яЁё]/.test(name)&&name===original);
   });
-  if(!needs)return success(enrichPage(json,null,params));
+  if(!needs)return enrichMissing(enrichPage(json,null,params),success);
   var second=new Lampa.Reguest(),done=false;
   function finish(english){
    if(done)return;
    done=true;
-   success(enrichPage(json,english,params));
+   enrichMissing(enrichPage(json,english,params),success);
   }
   try{
    second.timeout(6000);
@@ -393,7 +474,7 @@ function BLMain(object) {
                                         data.bl_title,
 
                                     component:
-                                        'bl_test_full_t31',
+                                        'bl_test_full_t32',
 
                                     bl_params:
                                         data.bl_params,
@@ -414,11 +495,7 @@ function BLMain(object) {
                                 onEnter:
                                     function () {
 
-                                        Lampa.Router
-                                            .call(
-                                                'full',
-                                                cardData
-                                            );
+                                        openBLCard(cardData);
                                     },
 
                                 onFocus:
@@ -473,7 +550,7 @@ function addMenuButton() {
 
     if (
         menu.find(
-            '.menu__item[data-sid="bl-test-t31"]'
+            '.menu__item[data-sid="bl-test-t32"]'
         ).length
     ) return;
 
@@ -482,8 +559,8 @@ function addMenuButton() {
 
         '<li ' +
         'class="menu__item selector" ' +
-        'data-action="bl_test_action_t31" ' +
-        'data-sid="bl-test-t31">' +
+        'data-action="bl_test_action_t32" ' +
+        'data-sid="bl-test-t32">' +
 
         '<div class="menu__ico">' +
         BL_CONFIG.bl.icon +
@@ -508,7 +585,7 @@ function addMenuButton() {
                     title: 'BL TEST',
 
                     component:
-                        'bl_test_main_t31',
+                        'bl_test_main_t32',
 
                     page: 1
                 });
@@ -527,12 +604,12 @@ function addMenuButton() {
 function startPlugin() {
 
     Lampa.Component.add(
-        'bl_test_main_t31',
+        'bl_test_main_t32',
         BLMain
     );
 
     Lampa.Component.add(
-        'bl_test_full_t31',
+        'bl_test_full_t32',
         BLFull
     );
 
