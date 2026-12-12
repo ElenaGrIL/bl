@@ -1,8 +1,8 @@
-/* Dorama BL TEST | T4.0 | 2026-12-12 */
+/* Dorama BL TEST | T4.1 | 2026-12-12 */
 (function(){
 'use strict';
 
-var version='T4.0', panel=null, generation=0, screen=null, screenBack=null;
+var version='T4.1', panel=null, generation=0, screen=null, screenBack=null;
 
 var sites=[
  {name:'MyBLWatch',search:'https://myblwatch.com/catalog?q=',host:/^myblwatch\.com$/i},
@@ -128,7 +128,7 @@ function TestScreen(object){
   screen=root;
   if(!started){
    started=true;
-   start(object.query,function(){Lampa.Activity.backward();});
+   start(object.query,function(){Lampa.Activity.backward();},object.movie);
   }else activate();
  };
  this.stop=function(){};
@@ -221,65 +221,70 @@ function collect(doc,base,card,s,index,out){
  });
 }
 
-function start(query,exit){
-
+function aliases(c,q,d,en){
+ c=c||{};d=d||{};en=en||{};
+ var out=[],seen={};
+ function add(v){if(typeof v!=='string')return;v=v.trim();var k=norm(v);if(!k||seen['$'+k]||v.length>150)return;seen['$'+k]=true;out.push(v);}
+ var base=[q,c.name,c.title,c.original_name,c.original_title,c.bl_display_name,d.name,d.title,en.name,en.title];
+ if(Array.isArray(c.bl_names))base=base.concat(c.bl_names);
+ var tr=d.translations&&d.translations.translations||[];
+ tr.forEach(function(t){var v=t.data||{};if(t.iso_639_1==='ru'||t.iso_639_1==='en')base.push(v.name||v.title);});
+ var at=d.alternative_titles||{};
+ (at.results||at.titles||[]).forEach(function(t){base.push(t.title);});
+ tr.forEach(function(t){var v=t.data||{};base.push(v.name||v.title);});
+ base.forEach(add);
+ return out.sort(function(a,b){function rank(v){return /[А-Яа-яЁё]/.test(v)?0:/[a-z]/i.test(v)?1:2;}return rank(a)-rank(b);});
+}
+function fetchAliases(c,q,cb){
+ var initial=aliases(c,q),id=c&&c.id;
+ if(!/^\d+$/.test(String(id))||!Lampa.TMDB||!Lampa.Reguest)return cb(initial);
+ if(c.source&&c.source!=='tmdb')return cb(initial);
+ var type=c.media_type==='movie'||(!c.name&&c.title&&!c.first_air_date)?'movie':'tv';
+ var d={},en={},left=2,done=false,timer;
+ function finish(){if(done)return;done=true;clearTimeout(timer);cb(aliases(c,q,d,en));}
+ function request(lang,extra,save){
+  var ended=false;
+  function end(v){if(ended)return;ended=true;if(v&&String(v.id)===String(id))save(v);if(--left===0)finish();}
+  try{var r=new Lampa.Reguest();r.timeout(4000);r.silent(Lampa.TMDB.api(type+'/'+id+'?api_key='+encodeURIComponent(Lampa.TMDB.key())+'&language='+lang+extra),end,function(){end(null);});}catch(e){end(null);}
+ }
+ timer=setTimeout(finish,4500);
+ request('ru-RU','&append_to_response=translations,alternative_titles',function(v){d=v;});
+ request('en-US','',function(v){en=v;});
+}
+function start(query,exit,movie){
+ var variants=aliases(movie,query),loaded=false;
  function sources(){
-  menu(query,sites.map(function(s,i){
-   return {title:s.name,index:i};
-  }),function(i){
-   search(i.index);
-  },exit);
+  menu(variants[0]||query,sites.map(function(s,i){return {title:s.name,index:i};}),function(i){search(i.index);},exit);
  }
-
  function search(index){
-  var s=sites[index],variants=[query];
-
-  var alt=query.replace(/ё/g,'е').replace(/Ё/g,'Е');
-
-  if(alt!==query)variants.push(alt);
-
-  menu(s.name+' — поиск...',[],function(){},sources);
-
-  function attempt(i){
-   get(s.search+encodeURIComponent(variants[i]),s,
-   function(h,b){
-
-    try{
-     var d=parse(h);
-     var found=cards(d,query,b,s,index);
-
-     if(!found.length&&i+1<variants.length)
-      return attempt(i+1);
-
-     if(!found.length){
-      msg('Карточки не найдены');
-      return sources();
-     }
-
-     function show(){
-      menu(s.name,found,function(c){
-       episodes(c,d,b,s,index,show);
-      },sources);
-     }
-
-     if(found.length===1)
-      episodes(found[0],d,b,s,index,sources);
-     else show();
-
-    }catch(e){
-     msg('Ошибка поиска: '+e.message);
-     sources();
-    }
-
-   },function(e){
-    msg(e);
-    sources();
+  var s=sites[index];
+  menu(s.name+' — получение названий...',[],function(){},sources);
+  var token=generation;
+  function run(){
+   if(token!==generation)return;
+   var list=variants.slice(0,10),seen={},queue=[];
+   list.forEach(function(v){
+    [v,v.replace(/ё/g,'е').replace(/Ё/g,'Е')].forEach(function(n){if(n&&!seen['$'+n]){seen['$'+n]=true;queue.push(n);}});
    });
+   var errors=0;
+   function attempt(i){
+    if(i>=queue.length){msg(errors===queue.length?'Ошибка сети':'Карточки не найдены');return sources();}
+    menu(s.name+' — поиск: '+queue[i],[],function(){},sources);
+    get(s.search+encodeURIComponent(queue[i]),s,function(h,base){
+     try{
+      var doc=parse(h),found=cards(doc,queue[i],base,s,index);
+      if(!found.length)return attempt(i+1);
+      function show(){menu(s.name,found,function(c){episodes(c,doc,base,s,index,show);},sources);}
+      if(found.length===1&&!movie)episodes(found[0],doc,base,s,index,sources);
+      else show();
+     }catch(e){errors++;attempt(i+1);}
+    },function(){errors++;attempt(i+1);});
+   }
+   attempt(0);
   }
-
-  attempt(0);
+  if(loaded||!movie)return run();
+  fetchAliases(movie,query,function(v){if(token!==generation)return;variants=v;loaded=true;run();});
  }
-
  sources();
 }
 
@@ -416,7 +421,7 @@ function custom(){
  });
 }
 
-// T4.0: scoped experimental integration with the existing Online Mod list.
+// T4.1: scoped experimental integration with the existing Online Mod list.
 function currentCard(){
  try{
   var a=Lampa.Activity.active()||{};
@@ -445,7 +450,7 @@ function injectOnline(){
  if(!online)return;
  for(var j=0;j<roots.length;j++){
   var r=roots[j];
-  if(!r.offsetParent||r.querySelector('.doramabl-t40-online'))continue;
+  if(!r.offsetParent||r.querySelector('.doramabl-t41-online'))continue;
   var rows=r.querySelectorAll('.selector'),sample=null,hits={};
   for(var k=0;k<rows.length;k++){
    var n=norm(rows[k].textContent);
@@ -455,10 +460,10 @@ function injectOnline(){
   var c=currentCard();
   if(!cardQuery(c))continue;
   var parent=sample.parentNode;
-  if(parent.querySelector('.doramabl-t40-online'))return;
+  if(parent.querySelector('.doramabl-t41-online'))return;
   var row=sample.cloneNode(false);
   row.removeAttribute('id');
-  row.className=String(row.className).replace(/\b(selected|active|focus)\b/g,'')+' doramabl-t40-online';
+  row.className=String(row.className).replace(/\b(selected|active|focus)\b/g,'')+' doramabl-t41-online';
   row.textContent='Dorama BL TEST '+version;
   var busy=false;
   function enter(e){
@@ -484,10 +489,10 @@ function watchOnline(){
 
 function init(){
 
- if(window.doramabl_test_t40)return;
+ if(window.doramabl_test_t41)return;
 
- window.doramabl_test_t40=true;
- try{msg('Dorama BL TEST '+version);}catch(e){}
+ window.doramabl_test_t41=true;
+ setTimeout(function(){try{msg('Dorama BL TEST '+version);}catch(e){}},2500);
  Lampa.Component.add('doramabl_test_screen',TestScreen);
 
  Lampa.SettingsApi.addComponent({
