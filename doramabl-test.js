@@ -1,8 +1,8 @@
-/* Dorama BL TEST | T4.1 | 2026-12-12 */
+/* Dorama BL TEST | T4.2 | 2026-12-12 */
 (function(){
 'use strict';
 
-var version='T4.1', panel=null, generation=0, screen=null, screenBack=null;
+var version='T4.2', panel=null, generation=0, screen=null, screenBack=null;
 
 var sites=[
  {name:'MyBLWatch',search:'https://myblwatch.com/catalog?q=',host:/^myblwatch\.com$/i},
@@ -144,13 +144,26 @@ function TestScreen(object){
  };
 }
 
+function exactTitle(value,query){
+ function key(v){return norm(v).replace(/[!?.:：,，«»"“”‘’]/g,'').replace(/\s+/g,' ').trim();}
+ var a=key(value),b=key(query);
+ if(!b)return false;
+ if(a===b)return true;
+ return key(String(value||'').replace(/\s*\(\d{4}\)\s*$/,''))===b;
+}
+function matchesAnchor(a,query){
+ var im=a.querySelector('img');
+ return [a.textContent,a.getAttribute('title'),a.getAttribute('aria-label'),im&&im.getAttribute('alt')].some(function(v){
+  return exactTitle(v,query);
+ });
+}
 function cards(doc,query,base,s,index){
  var out=[],seen={};
 
  Array.prototype.forEach.call(
  doc.querySelectorAll('a[href]'),function(a){
 
-  if(norm(label(a)).indexOf(norm(query))<0)return;
+  if(!matchesAnchor(a,query))return;
 
   var u=resolve(a.getAttribute('href'),base,s);
 
@@ -262,7 +275,7 @@ function start(query,exit,movie){
   var token=generation;
   function run(){
    if(token!==generation)return;
-   var list=variants.slice(0,10),seen={},queue=[];
+   var list=variants.slice(0,16),seen={},queue=[];
    list.forEach(function(v){
     [v,v.replace(/ё/g,'е').replace(/Ё/g,'Е')].forEach(function(n){if(n&&!seen['$'+n]){seen['$'+n]=true;queue.push(n);}});
    });
@@ -421,7 +434,7 @@ function custom(){
  });
 }
 
-// T4.1: scoped experimental integration with the existing Online Mod list.
+// T4.2: scoped experimental integration with the existing Online Mod list.
 function currentCard(){
  try{
   var a=Lampa.Activity.active()||{};
@@ -450,7 +463,7 @@ function injectOnline(){
  if(!online)return;
  for(var j=0;j<roots.length;j++){
   var r=roots[j];
-  if(!r.offsetParent||r.querySelector('.doramabl-t41-online'))continue;
+  if(!r.offsetParent||r.querySelector('.doramabl-t42-online'))continue;
   var rows=r.querySelectorAll('.selector'),sample=null,hits={};
   for(var k=0;k<rows.length;k++){
    var n=norm(rows[k].textContent);
@@ -460,10 +473,10 @@ function injectOnline(){
   var c=currentCard();
   if(!cardQuery(c))continue;
   var parent=sample.parentNode;
-  if(parent.querySelector('.doramabl-t41-online'))return;
+  if(parent.querySelector('.doramabl-t42-online'))return;
   var row=sample.cloneNode(false);
   row.removeAttribute('id');
-  row.className=String(row.className).replace(/\b(selected|active|focus)\b/g,'')+' doramabl-t41-online';
+  row.className=String(row.className).replace(/\b(selected|active|focus)\b/g,'')+' doramabl-t42-online';
   row.textContent='Dorama BL TEST '+version;
   var busy=false;
   function enter(e){
@@ -489,9 +502,9 @@ function watchOnline(){
 
 function init(){
 
- if(window.doramabl_test_t41)return;
+ if(window.doramabl_test_t42)return;
 
- window.doramabl_test_t41=true;
+ window.doramabl_test_t42=true;
  setTimeout(function(){try{msg('Dorama BL TEST '+version);}catch(e){}},2500);
  Lampa.Component.add('doramabl_test_screen',TestScreen);
 
