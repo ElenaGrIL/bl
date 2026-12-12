@@ -1,8 +1,8 @@
-/* Dorama BL TEST | T4.4 | 2026-12-12 */
+/* Dorama BL TEST | T4.5 | 2026-12-12 */
 (function(){
 'use strict';
 
-var version='T4.4', panel=null, generation=0, screen=null, screenBack=null;
+var version='T4.5', panel=null, generation=0, screen=null, screenBack=null;
 
 var sites=[
  {name:'MyBLWatch',search:'https://myblwatch.com/catalog?q=',host:/^myblwatch\.com$/i},
@@ -274,6 +274,15 @@ function fetchAliases(c,q,cb){
 }
 function start(query,exit,movie){
  var variants=aliases(movie,query),loaded=false;
+ if(movie&&movie.bl_direct){
+  var idx=movie.bl_direct.source==='MyBLWatch'?0:movie.bl_direct.source==='DoramaLand'?1:-1;
+  if(idx<0){msg('Неизвестный источник');return exit();}
+  var site=sites[idx],u=resolve(movie.bl_direct.url,site.search,site);
+  if(!u){msg('Неверная ссылка');return exit();}
+  var p=path(u);
+  if(!(idx===0?/^\/series\/[^/]+$/.test(p):/^\/[^/]+$/.test(p))){msg('Неверная карточка');return exit();}
+  return episodes({title:query,url:u.href,path:p},parse(''),u.href,site,idx,exit);
+ }
  function sources(){
   menu(variants[0]||query,sites.map(function(s,i){return {title:s.name,index:i};}),function(i){search(i.index);},exit);
  }
@@ -447,7 +456,7 @@ function custom(){
  });
 }
 
-// T4.4: scoped experimental integration with the existing Online Mod list.
+// T4.5: scoped experimental integration with the existing Online Mod list.
 function currentCard(){
  try{
   var a=Lampa.Activity.active()||{};
@@ -520,6 +529,9 @@ function init(){
  window.doramabl_test_t44=true;
  setTimeout(function(){try{msg('Dorama BL TEST '+version);}catch(e){}},2500);
  Lampa.Component.add('doramabl_test_screen',TestScreen);
+ window.doramablOpenSourceTest=function(c){
+  Lampa.Activity.push({url:'',title:'Dorama BL TEST T4.5 — '+c.title,component:'doramabl_test_screen',page:1,query:c.title,movie:{bl_direct:{source:c.source,url:c.url}}});
+ };
 
  Lampa.SettingsApi.addComponent({
   component:'doramabl_test',
