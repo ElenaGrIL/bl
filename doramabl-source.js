@@ -1,78 +1,36 @@
 (function () {
 'use strict';
 
-/*
- * Dorama Source for Lampa
- * Source 1: MyBLWatch
- */
+if (window.doramabl_source_v2) return;
+window.doramabl_source_v2 = true;
 
-if (window.dorama_source_myblwatch_v1) return;
-window.dorama_source_myblwatch_v1 = true;
-
-var SOURCE_NAME = 'MyBLWatch';
 var HOST = 'https://myblwatch.com';
+var NAME = 'MyBLWatch';
+var network = new Lampa.Reguest();
+var cache = {};
 
+var KNOWN = {
+    'влюблённый глупец': 'fool-in-love',
+    'влюбленный глупец': 'fool-in-love'
+};
 
-/* =========================
-   ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
-   ========================= */
-
-function notify(text) {
-    if (Lampa.Noty && Lampa.Noty.show) {
-        Lampa.Noty.show(text);
-    }
+function text(v) {
+    return String(v == null ? '' : v).trim();
 }
 
-
-function htmlDecode(text) {
-    var el = document.createElement('textarea');
-
-    el.innerHTML = text || '';
-
-    return el.value;
+function norm(v) {
+    return text(v)
+        .toLowerCase()
+        .replace(/ё/g, 'е')
+        .replace(/\s+/g, ' ');
 }
 
+function slugify(v) {
+    v = text(v).toLowerCase();
 
-function normalizeUrl(url) {
-    url = htmlDecode(url || '');
+    if (!/[a-z]/i.test(v)) return '';
 
-    if (url.indexOf('//') === 0) {
-        return 'https:' + url;
-    }
-
-    if (url.indexOf('/') === 0) {
-        return HOST + url;
-    }
-
-    return url;
-}
-
-
-/*
- * MyBLWatch обычно использует английское
- * название в адресе:
- *
- * Fool in Love -> fool-in-love
- * Not Yours    -> not-yours
- * The Grim Lover -> the-grim-lover
- */
-
-function slugify(text) {
-    if (!text) return '';
-
-    text = String(text)
-        .trim()
-        .toLowerCase();
-
-    /*
-     * Если название полностью русское/азиатское,
-     * из него хороший slug MyBLWatch не получится.
-     */
-    if (!/[a-z]/i.test(text)) {
-        return '';
-    }
-
-    return text
+    return v
         .replace(/&/g, ' and ')
         .replace(/['’`]/g, '')
         .replace(/[^a-z0-9]+/g, '-')
@@ -80,46 +38,41 @@ function slugify(text) {
         .replace(/-+/g, '-');
 }
 
-
-function unique(list) {
+function unique(arr) {
     var out = [];
 
-    for (var i = 0; i < list.length; i++) {
-        if (
-            list[i] &&
-            out.indexOf(list[i]) === -1
-        ) {
-            out.push(list[i]);
+    for (var i = 0; i < arr.length; i++) {
+        if (arr[i] && out.indexOf(arr[i]) === -1) {
+            out.push(arr[i]);
         }
     }
 
     return out;
 }
 
+function notify(msg) {
+    try {
+        Lampa.Noty.show(NAME + ': ' + msg);
+    } catch (e) {}
+}
 
-/* =========================
-   СЕТЕВОЙ ЗАПРОС
-   ========================= */
-
-function getPage(url, success, error) {
-    var network = new Lampa.Reguest();
-
+function getPage(url, ok, fail) {
+    network.clear();
     network.timeout(15000);
 
     network.silent(
         url,
 
-        function (response) {
-            if (typeof response === 'string') {
-                success(response);
-            }
-            else {
-                success(String(response || ''));
-            }
+        function (r) {
+            ok(
+                typeof r === 'string'
+                    ? r
+                    : String(r || '')
+            );
         },
 
         function () {
-            if (error) error();
+            if (fail) fail();
         },
 
         false,
@@ -130,13 +83,31 @@ function getPage(url, success, error) {
     );
 }
 
+function currentMovie() {
+    try {
+        var a = Lampa.Activity.active();
 
-/* =========================
-   ПОИСК СЕРИАЛА
-   ========================= */
+        return (
+            a &&
+            (
+                a.card ||
+                a.movie ||
+                (
+                    a.activity &&
+                    a.activity.card
+                )
+            )
+        ) || {};
+    }
+    catch (e) {
+        return {};
+    }
+}
 
-function makeCandidates(movie) {
+function candidates(movie) {
     movie = movie || {};
+
+    var out = [];
 
     var names = [
         movie.original_name,
@@ -145,301 +116,397 @@ function makeCandidates(movie) {
         movie.title
     ];
 
-    var result = [];
-
     for (var i = 0; i < names.length; i++) {
-        var slug = slugify(names[i]);
+        var n = norm(names[i]);
 
-        if (slug) result.push(slug);
-    }
+        if (KNOWN[n]) {
+            out.push(KNOWN[n]);
+        }
 
-    return unique(result);
-}
+        var s = slugify(names[i]);
 
-
-function parseEpisodes(html, slug) {
-    var episodes = [];
-
-    var expression =
-        /href=["']([^"']*\/series\/([^"'\/]+)\/(\d+)[^"']*)["']/gi;
-
-    var match;
-
-    while (
-        (match = expression.exec(html))
-    ) {
-        var foundSlug = match[2];
-        var number = parseInt(match[3], 10);
-
-        if (
-            foundSlug === slug &&
-            number > 0
-        ) {
-            var exists = false;
-
-            for (
-                var i = 0;
-                i < episodes.length;
-                i++
-            ) {
-                if (
-                    episodes[i].episode === number
-                ) {
-                    exists = true;
-                    break;
-                }
-            }
-
-            if (!exists) {
-                episodes.push({
-                    title: number + ' серия',
-                    episode: number,
-                    url:
-                        HOST +
-                        '/series/' +
-                        slug +
-                        '/' +
-                        number
-                });
-            }
+        if (s) {
+            out.push(s);
         }
     }
 
-    episodes.sort(function (a, b) {
-        return a.episode - b.episode;
-    });
-
-    return episodes;
+    return unique(out);
 }
 
+function parseEpisodes(html, slug) {
+    var eps = [];
 
-function findSeries(movie, success, error) {
-    var candidates =
-        makeCandidates(movie);
+    var re =
+        /href=["']([^"']*\/series\/([^"'\/]+)\/(\d+)[^"']*)["']/gi;
 
-    if (!candidates.length) {
-        error(
-            'Не удалось определить английское название'
-        );
+    var m;
+
+    while ((m = re.exec(html))) {
+        if (m[2] !== slug) continue;
+
+        var n = parseInt(m[3], 10);
+
+        if (!n) continue;
+
+        var exists = false;
+
+        for (var i = 0; i < eps.length; i++) {
+            if (eps[i].episode === n) {
+                exists = true;
+            }
+        }
+
+        if (!exists) {
+            eps.push({
+                title: n + ' серия',
+                episode: n,
+                url:
+                    HOST +
+                    '/series/' +
+                    slug +
+                    '/' +
+                    n
+            });
+        }
+    }
+
+    eps.sort(function (a, b) {
+        return b.episode - a.episode;
+    });
+
+    return eps;
+}
+
+function validateSlug(slug, ok, fail) {
+    if (cache[slug]) {
+        ok(cache[slug]);
         return;
     }
 
-    var index = 0;
+    var url =
+        HOST +
+        '/series/' +
+        slug;
 
+    getPage(
+        url,
+
+        function (html) {
+            var eps =
+                parseEpisodes(
+                    html,
+                    slug
+                );
+
+            if (
+                eps.length ||
+                html.indexOf(
+                    '/series/' +
+                    slug +
+                    '/'
+                ) !== -1
+            ) {
+                cache[slug] = {
+                    slug: slug,
+                    url: url,
+                    episodes: eps
+                };
+
+                ok(cache[slug]);
+            }
+            else {
+                fail();
+            }
+        },
+
+        fail
+    );
+}
+
+function scanCatalogForRussian(
+    movie,
+    ok,
+    fail
+) {
+    var wanted =
+        norm(
+            movie.title ||
+            movie.name ||
+            ''
+        );
+
+    if (!wanted) {
+        fail();
+        return;
+    }
+
+    var page = 1;
+    var max = 32;
 
     function next() {
-        if (index >= candidates.length) {
-            error(
-                'Сериал не найден на MyBLWatch'
-            );
+        if (page > max) {
+            fail();
             return;
         }
 
-        var slug =
-            candidates[index++];
-
         var url =
             HOST +
-            '/series/' +
-            slug;
-
+            '/catalog' +
+            (
+                page > 1
+                    ? '?page=' + page
+                    : ''
+            );
 
         getPage(
             url,
 
             function (html) {
-                var episodes =
-                    parseEpisodes(
-                        html,
-                        slug
-                    );
+                var re =
+                    /href=["']\/series\/([^"'\/]+)["'][^>]*>([\s\S]{0,600}?)<\/a>/gi;
 
-                /*
-                 * Это защита от страницы 404.
-                 */
-                if (
-                    episodes.length ||
-                    html.indexOf(
-                        '/series/' +
-                        slug +
-                        '/'
-                    ) !== -1
+                var m;
+
+                while (
+                    (m = re.exec(html))
                 ) {
-                    success({
-                        slug: slug,
-                        url: url,
-                        episodes: episodes
-                    });
+                    var label =
+                        norm(
+                            m[2]
+                                .replace(
+                                    /<[^>]+>/g,
+                                    ' '
+                                )
+                        );
+
+                    if (
+                        label &&
+                        (
+                            label.indexOf(
+                                wanted
+                            ) !== -1 ||
+                            wanted.indexOf(
+                                label
+                            ) !== -1
+                        )
+                    ) {
+                        validateSlug(
+                            m[1],
+                            ok,
+                            nextPage
+                        );
+
+                        return;
+                    }
                 }
-                else {
-                    next();
-                }
+
+                nextPage();
             },
 
-            function () {
-                next();
-            }
+            nextPage
         );
     }
 
+    function nextPage() {
+        page++;
+        next();
+    }
 
     next();
 }
 
+function findSeries(
+    movie,
+    ok,
+    fail
+) {
+    var list =
+        candidates(movie);
 
-/* =========================
-   ПЛЕЕР СТРАНИЦЫ СЕРИИ
-   ========================= */
+    var i = 0;
+
+    function tryNext() {
+        if (i >= list.length) {
+            scanCatalogForRussian(
+                movie,
+                ok,
+                fail
+            );
+
+            return;
+        }
+
+        validateSlug(
+            list[i++],
+            ok,
+            tryNext
+        );
+    }
+
+    tryNext();
+}
+
+function decodeUrl(v) {
+    var t =
+        document.createElement(
+            'textarea'
+        );
+
+    t.innerHTML =
+        v || '';
+
+    v = t.value;
+
+    if (
+        v.indexOf('//') === 0
+    ) {
+        v =
+            'https:' +
+            v;
+    }
+
+    if (
+        v.indexOf('/') === 0
+    ) {
+        v =
+            HOST +
+            v;
+    }
+
+    return v;
+}
 
 function findPlayer(html) {
-    var match;
-
-
-    /*
-     * Сначала ищем iframe.
-     */
-    match =
+    var m =
         html.match(
             /<iframe[^>]+src=["']([^"']+)["']/i
         );
 
     if (
-        match &&
-        match[1]
+        m &&
+        m[1]
     ) {
-        return normalizeUrl(match[1]);
+        return decodeUrl(
+            m[1]
+        );
     }
 
-
-    /*
-     * MyBLWatch сейчас использует
-     * внешний встроенный плеер.
-     */
-    match =
+    m =
         html.match(
             /["'](https?:\/\/[^"']*(?:malsed\.site|doramia\.[^\/"']+)[^"']*)["']/i
         );
 
-    if (
-        match &&
-        match[1]
-    ) {
-        return normalizeUrl(match[1]);
-    }
-
-
-    return '';
+    return (
+        m &&
+        m[1]
+    )
+        ? decodeUrl(m[1])
+        : '';
 }
 
-
-/* =========================
-   ПОЛНОЭКРАННЫЙ ПЛЕЕР
-   ========================= */
-
-function openIframePlayer(title, url) {
+function openIframe(url) {
     var old =
         document.getElementById(
-            'myblwatch-player-overlay'
+            'doramabl-myblwatch-overlay'
         );
 
-    if (old) old.remove();
+    if (
+        old &&
+        old.parentNode
+    ) {
+        old.parentNode
+            .removeChild(old);
+    }
 
+    var wrap =
+        document.createElement(
+            'div'
+        );
 
-    var overlay =
-        document.createElement('div');
+    wrap.id =
+        'doramabl-myblwatch-overlay';
 
-    overlay.id =
-        'myblwatch-player-overlay';
+    wrap.style.cssText =
+        'position:fixed;' +
+        'left:0;' +
+        'top:0;' +
+        'right:0;' +
+        'bottom:0;' +
+        'z-index:999999;' +
+        'background:#000';
 
+    var frame =
+        document.createElement(
+            'iframe'
+        );
 
-    overlay.style.position = 'fixed';
-    overlay.style.left = '0';
-    overlay.style.top = '0';
-    overlay.style.right = '0';
-    overlay.style.bottom = '0';
-    overlay.style.zIndex = '999999';
-    overlay.style.background = '#000';
+    frame.src = url;
 
-
-    var iframe =
-        document.createElement('iframe');
-
-    iframe.src = url;
-    iframe.setAttribute(
+    frame.setAttribute(
         'allow',
         'autoplay; fullscreen; picture-in-picture'
     );
 
-    iframe.setAttribute(
+    frame.setAttribute(
         'allowfullscreen',
         'true'
     );
 
-    iframe.setAttribute(
-        'tabindex',
-        '0'
-    );
-
-    iframe.style.width = '100%';
-    iframe.style.height = '100%';
-    iframe.style.border = '0';
-    iframe.style.background = '#000';
-
+    frame.style.cssText =
+        'width:100%;' +
+        'height:100%;' +
+        'border:0;' +
+        'background:#000';
 
     var close =
-        document.createElement('div');
+        document.createElement(
+            'div'
+        );
 
     close.innerHTML = '✕';
 
-    close.style.position = 'absolute';
-    close.style.right = '1em';
-    close.style.top = '0.7em';
-    close.style.zIndex = '10';
-    close.style.fontSize = '2em';
-    close.style.padding = '0.3em 0.6em';
-    close.style.background =
-        'rgba(0,0,0,.65)';
-    close.style.borderRadius = '0.4em';
-    close.style.color = '#fff';
-
+    close.style.cssText =
+        'position:absolute;' +
+        'right:1em;' +
+        'top:.7em;' +
+        'z-index:10;' +
+        'font-size:2em;' +
+        'padding:.25em .55em;' +
+        'background:rgba(0,0,0,.65);' +
+        'border-radius:.35em;' +
+        'color:#fff';
 
     function destroy() {
         document.removeEventListener(
             'keydown',
-            keyHandler,
+            keydown,
             true
         );
 
-        if (overlay.parentNode) {
-            overlay.parentNode
-                .removeChild(overlay);
+        if (
+            wrap.parentNode
+        ) {
+            wrap.parentNode
+                .removeChild(wrap);
         }
 
         try {
-            Lampa.Controller.toggle(
-                'content'
-            );
+            Lampa.Controller
+                .toggle('content');
         }
         catch (e) {}
     }
 
-
-    function keyHandler(e) {
-        var code =
+    function keydown(e) {
+        var c =
             e.keyCode ||
             e.which;
 
-        /*
-         * Back:
-         * 461 — LG webOS
-         * 10009 — Samsung
-         * Escape / Backspace — браузер
-         */
         if (
-            code === 461 ||
-            code === 10009 ||
-            code === 27 ||
-            code === 8 ||
+            c === 461 ||
+            c === 10009 ||
+            c === 27 ||
+            c === 8 ||
             e.key === 'Escape'
         ) {
             e.preventDefault();
@@ -449,50 +516,47 @@ function openIframePlayer(title, url) {
         }
     }
 
+    close.onclick =
+        destroy;
 
-    close.onclick = destroy;
-
-
-    overlay.appendChild(iframe);
-    overlay.appendChild(close);
-
-    document.body.appendChild(
-        overlay
+    wrap.appendChild(
+        frame
     );
+
+    wrap.appendChild(
+        close
+    );
+
+    document.body
+        .appendChild(wrap);
 
     document.addEventListener(
         'keydown',
-        keyHandler,
+        keydown,
         true
     );
-
 
     setTimeout(
         function () {
             try {
-                iframe.focus();
+                frame.focus();
             }
             catch (e) {}
         },
-        400
+
+        300
     );
 }
 
-
-/* =========================
-   ОТКРЫТИЕ СЕРИИ
-   ========================= */
-
-function openEpisode(item, movie) {
+function playEpisode(ep) {
     notify(
-        'MyBLWatch: загружаю ' +
-        item.episode +
+        'загружаю ' +
+        ep.episode +
         ' серию...'
     );
 
-
     getPage(
-        item.url,
+        ep.url,
 
         function (html) {
             var player =
@@ -500,313 +564,321 @@ function openEpisode(item, movie) {
 
             if (!player) {
                 notify(
-                    'MyBLWatch: плеер не найден'
+                    'плеер на странице серии не найден'
                 );
+
                 return;
             }
 
-            openIframePlayer(
-                (movie.title ||
-                 movie.name ||
-                 'MyBLWatch') +
-                ' — ' +
-                item.episode +
-                ' серия',
-
+            openIframe(
                 player
             );
         },
 
         function () {
             notify(
-                'MyBLWatch: не удалось загрузить серию'
+                'не удалось загрузить страницу серии'
             );
         }
     );
 }
 
-
-/* =========================
-   ВЫБОР СЕРИИ
-   ========================= */
-
-function showEpisodes(movie, data) {
+function showEpisodes(data) {
     if (
         !data.episodes ||
         !data.episodes.length
     ) {
         notify(
-            'MyBLWatch: серии не найдены'
+            'серии не найдены'
         );
 
         return;
     }
 
-
     Lampa.Select.show({
-        title:
-            SOURCE_NAME +
-            ' — ' +
-            (
-                movie.title ||
-                movie.name ||
-                ''
-            ),
+        title: NAME,
 
         items:
             data.episodes,
 
-        onSelect:
-            function (item) {
-                openEpisode(
-                    item,
-                    movie
-                );
-            },
-
         onBack:
             function () {
-                Lampa.Controller.toggle(
-                    'content'
-                );
+                Lampa.Controller
+                    .toggle('content');
+            },
+
+        onSelect:
+            function (item) {
+                try {
+                    Lampa.Select.close();
+                }
+                catch (e) {}
+
+                playEpisode(item);
             }
     });
 }
 
+function openMyBLWatch() {
+    var movie =
+        currentMovie();
 
-/* =========================
-   ЗАПУСК ИСТОЧНИКА
-   ========================= */
-
-function openMyBLWatch(movie) {
     notify(
-        'MyBLWatch: ищу сериал...'
+        'ищу сериал...'
     );
-
 
     findSeries(
         movie,
 
-        function (data) {
-            showEpisodes(
-                movie,
-                data
-            );
-        },
+        showEpisodes,
 
-        function (message) {
+        function () {
             notify(
-                'MyBLWatch: ' +
-                message
+                'сериал не найден'
             );
         }
     );
 }
 
+function isBalancerPanel(root) {
+    var s =
+        norm(
+            root &&
+            root.textContent
+        );
 
-/* =========================
-   РЕГИСТРАЦИЯ КАК ONLINE SOURCE
-   ========================= */
+    if (!s) return false;
 
-function registerOnlineSource() {
+    var hits = 0;
+
     if (
-        !Lampa.Online ||
-        !Lampa.Online.register
+        s.indexOf('kodik') !== -1
+    ) hits++;
+
+    if (
+        s.indexOf('filmix') !== -1
+    ) hits++;
+
+    if (
+        s.indexOf('hdrezka') !== -1
+    ) hits++;
+
+    if (
+        s.indexOf(
+            'cdnvideohub'
+        ) !== -1
+    ) hits++;
+
+    return hits >= 2;
+}
+
+function injectIntoBalancerPanel() {
+    var roots =
+        document.querySelectorAll(
+            '.selectbox,' +
+            '.selectbox__content,' +
+            '.scroll__body,' +
+            '.items-line,' +
+            '.settings-param__items'
+        );
+
+    for (
+        var r = 0;
+        r < roots.length;
+        r++
     ) {
-        return false;
+        var root =
+            roots[r];
+
+        if (
+            !isBalancerPanel(root)
+        ) {
+            continue;
+        }
+
+        if (
+            root.querySelector(
+                '.doramabl-myblwatch'
+            )
+        ) {
+            continue;
+        }
+
+        var all =
+            root.querySelectorAll(
+                '.selector,' +
+                '.selectbox-item,' +
+                '.settings-param__item,' +
+                'div'
+            );
+
+        var sample = null;
+
+        for (
+            var i = 0;
+            i < all.length;
+            i++
+        ) {
+            var tx =
+                norm(
+                    all[i]
+                        .textContent
+                );
+
+            if (
+                tx === 'kodik' ||
+                tx === 'filmix' ||
+                tx === 'hdrezka' ||
+                tx === 'cdnvideohub'
+            ) {
+                sample =
+                    all[i];
+
+                if (
+                    sample.className &&
+                    String(
+                        sample.className
+                    ).indexOf(
+                        'selector'
+                    ) !== -1
+                ) {
+                    break;
+                }
+            }
+        }
+
+        if (!sample) {
+            continue;
+        }
+
+        var row =
+            sample.cloneNode(true);
+
+        row.className =
+            String(
+                row.className ||
+                ''
+            ) +
+            ' doramabl-myblwatch';
+
+        row.className =
+            row.className.replace(
+                /\bselected\b|\bactive\b|\bfocus\b/g,
+                ''
+            );
+
+        row.textContent =
+            NAME;
+
+        row.setAttribute(
+            'data-doramabl-source',
+            'myblwatch'
+        );
+
+        function enter(e) {
+            if (e) {
+                try {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+                catch (x) {}
+            }
+
+            openMyBLWatch();
+        }
+
+        row.addEventListener(
+            'click',
+            enter,
+            true
+        );
+
+        if (
+            window.jQuery
+        ) {
+            window.jQuery(row)
+                .off('hover:enter')
+                .on(
+                    'hover:enter',
+                    enter
+                );
+        }
+
+        sample.parentNode
+            .appendChild(row);
+
+        try {
+            if (
+                Lampa.Controller &&
+                Lampa.Controller
+                    .collectionSet
+            ) {
+                Lampa.Controller
+                    .collectionSet(
+                        window.jQuery
+                            ? window.jQuery(
+                                sample.parentNode
+                            )
+                            : sample.parentNode
+                    );
+            }
+        }
+        catch (e) {}
     }
+}
 
+function startObserver() {
+    injectIntoBalancerPanel();
 
-    try {
-        Lampa.Online.register(
-            'myblwatch',
-            {
-                title:
-                    SOURCE_NAME,
-
-                search:
-                    function (
-                        movie,
-                        oncomplite
-                    ) {
-                        openMyBLWatch(
-                            movie
-                        );
-
-                        if (
-                            oncomplite
-                        ) {
-                            oncomplite([]);
-                        }
-                    },
-
-                onContextMenu:
-                    function () {
-                        return {
-                            name:
-                                SOURCE_NAME
-                        };
-                    }
+    var observer =
+        new MutationObserver(
+            function () {
+                setTimeout(
+                    injectIntoBalancerPanel,
+                    20
+                );
             }
         );
 
-        return true;
-    }
-    catch (e) {
-        return false;
-    }
-}
+    observer.observe(
+        document.body,
 
-
-/* =========================
-   КНОПКА НА КАРТОЧКЕ
-   ========================= */
-
-/*
- * Оставляем её как запасной вариант.
- * Даже если конкретная сборка Lampa
- * не покажет источник в общем меню,
- * кнопка MyBLWatch всё равно будет
- * рядом со «Смотреть».
- */
-
-function installCardButton() {
-    Lampa.Listener.follow(
-        'full',
-
-        function (event) {
-            if (
-                !event ||
-                event.type !== 'complite'
-            ) {
-                return;
-            }
-
-
-            var root =
-                event.object
-                    .activity
-                    .render();
-
-            if (
-                root.find(
-                    '.view--myblwatch'
-                ).length
-            ) {
-                return;
-            }
-
-
-            var container =
-                root.find(
-                    '.full-start-new__buttons'
-                );
-
-            if (!container.length) {
-                container =
-                    root.find(
-                        '.full-start__buttons'
-                    );
-            }
-
-            if (!container.length) {
-                return;
-            }
-
-
-            var button = $(
-                '<div class="' +
-                'full-start__button ' +
-                'selector ' +
-                'view--online ' +
-                'view--myblwatch">' +
-
-                '<svg width="24" ' +
-                'height="24" ' +
-                'viewBox="0 0 24 24">' +
-
-                '<path ' +
-                'fill="currentColor" ' +
-                'd="M8 5v14l11-7z"/>' +
-
-                '</svg>' +
-
-                '<span>MyBLWatch</span>' +
-
-                '</div>'
-            );
-
-
-            button.on(
-                'hover:enter',
-
-                function () {
-                    openMyBLWatch(
-                        event.data.movie
-                    );
-                }
-            );
-
-
-            container.prepend(
-                button
-            );
+        {
+            childList: true,
+            subtree: true
         }
     );
 }
 
-
-/* =========================
-   ЗАПУСК ПЛАГИНА
-   ========================= */
-
 function start() {
-    installCardButton();
+    if (!document.body) {
+        setTimeout(
+            start,
+            100
+        );
 
-
-    if (
-        registerOnlineSource()
-    ) {
         return;
     }
 
+    startObserver();
 
-    /*
-     * Online может загрузиться
-     * чуть позже самого приложения.
-     */
-    var attempts = 0;
-
-    var timer =
-        setInterval(
-            function () {
-                attempts++;
-
-                if (
-                    registerOnlineSource() ||
-                    attempts > 60
-                ) {
-                    clearInterval(
-                        timer
-                    );
-                }
-            },
-
-            500
-        );
+    notify(
+        'балансер подключён'
+    );
 }
 
-
-if (window.appready) {
+if (
+    window.appready
+) {
     start();
 }
 else {
     Lampa.Listener.follow(
         'app',
 
-        function (event) {
+        function (e) {
             if (
-                event.type === 'ready'
+                e.type === 'ready'
             ) {
                 start();
             }
