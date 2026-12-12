@@ -1,43 +1,42 @@
 (function () {
 'use strict';
 
-if (window.doramabl_source_v6) return;
-window.doramabl_source_v6 = true;
+if (window.doramabl_source_v7) return;
+window.doramabl_source_v7 = true;
 
 var MYBL = 'https://myblwatch.com';
 var DORAMALAND = 'https://dorama.land';
 
-var KODIK_TOKENS = [
-    'b7cc4293ed475c4ad1fd599d114f4435',
-    '41dd95f8dfc8217a1b8609c2b21c5e9a',
-    'a045964f362c0b7a3b4502237d2b5780'
-];
-
 var KNOWN = {
     'влюбленный глупец': {
         mybl: 'fool-in-love',
-        doramaland: 'vlyublyonnyy-glupec',
-        original: 'Fool in Love'
+        doramaland: 'vlyublyonnyy-glupec'
     },
     'влюблённый глупец': {
         mybl: 'fool-in-love',
-        doramaland: 'vlyublyonnyy-glupec',
-        original: 'Fool in Love'
+        doramaland: 'vlyublyonnyy-glupec'
     }
 };
 
 var state = {
     movie: null,
-    source: null,
-    episode: null
+    sources: [],
+    sourceIndex: 0,
+    episodeIndex: 0,
+    source: null
 };
 
-function txt(v) {
+
+/* =========================
+   HELPERS
+   ========================= */
+
+function text(v) {
     return String(v == null ? '' : v).trim();
 }
 
 function norm(v) {
-    return txt(v)
+    return text(v)
         .toLowerCase()
         .replace(/ё/g, 'е')
         .replace(/\s+/g, ' ');
@@ -55,16 +54,11 @@ function getMovie() {
         var a = Lampa.Activity.active();
 
         return (
-            a &&
-            (
-                a.card ||
-                a.movie ||
-                (
-                    a.activity &&
-                    a.activity.card
-                )
-            )
-        ) || {};
+            a.card ||
+            a.movie ||
+            (a.activity && a.activity.card) ||
+            {}
+        );
     }
     catch (e) {
         return {};
@@ -81,281 +75,203 @@ function movieTitle(movie) {
     );
 }
 
-function originalTitle(movie) {
-    var key =
-        norm(
-            movieTitle(movie)
-        );
+function getPage(url, success, error) {
+    var request = new Lampa.Reguest();
 
-    if (
-        KNOWN[key] &&
-        KNOWN[key].original
-    ) {
-        return (
-            KNOWN[key].original
-        );
-    }
-
-    return (
-        movie.original_name ||
-        movie.original_title ||
-        movie.name ||
-        movie.title ||
-        ''
-    );
-}
-
-function getPage(
-    url,
-    ok,
-    fail
-) {
-    var request =
-        new Lampa.Reguest();
-
-    request.timeout(12000);
+    request.timeout(15000);
 
     request.silent(
         url,
-
         function (data) {
-            ok(
+            success(
                 typeof data === 'string'
                     ? data
                     : String(data || '')
             );
         },
-
         function () {
-            if (fail) fail();
+            if (error) error();
         },
-
         false,
-
         {
             dataType: 'text'
         }
     );
 }
 
-function getJson(
-    url,
-    ok,
-    fail
-) {
-    getPage(
-        url,
-
-        function (raw) {
-            try {
-                ok(
-                    JSON.parse(raw)
-                );
-            }
-            catch (e) {
-                if (fail) fail();
-            }
-        },
-
-        fail
-    );
-}
-
 function decodeHtml(v) {
-    var t =
-        document.createElement(
-            'textarea'
-        );
-
-    t.innerHTML =
-        v || '';
-
+    var t = document.createElement('textarea');
+    t.innerHTML = v || '';
     return t.value;
 }
 
-function absUrl(
-    url,
-    host
-) {
-    url =
-        decodeHtml(
-            url || ''
-        );
+function absUrl(url, host) {
+    url = decodeHtml(url || '');
 
-    if (
-        url.indexOf('//') === 0
-    ) {
-        return (
-            'https:' +
-            url
-        );
+    if (url.indexOf('//') === 0) {
+        return 'https:' + url;
     }
 
     if (
         url.indexOf('/') === 0 &&
         host
     ) {
-        return (
-            host +
-            url
-        );
+        return host + url;
     }
 
     return url;
 }
 
-function uniqueEpisodes(
-    list
-) {
+function uniqueEpisodes(list) {
     var used = {};
-    var out = [];
+    var result = [];
 
-    list.forEach(
-        function (item) {
-            if (
-                !item ||
-                !item.episode ||
-                used[item.episode]
-            ) {
-                return;
-            }
-
-            used[item.episode] =
-                true;
-
-            out.push(item);
+    list.forEach(function (item) {
+        if (
+            !item ||
+            !item.episode ||
+            used[item.episode]
+        ) {
+            return;
         }
-    );
 
-    out.sort(
-        function (a, b) {
-            return (
-                b.episode -
-                a.episode
-            );
-        }
-    );
+        used[item.episode] = true;
+        result.push(item);
+    });
 
-    return out;
+    result.sort(function (a, b) {
+        return b.episode - a.episode;
+    });
+
+    return result;
+}
+
+function removeNode(id) {
+    var el = document.getElementById(id);
+
+    if (
+        el &&
+        el.parentNode
+    ) {
+        el.parentNode.removeChild(el);
+    }
 }
 
 
 /* =========================
-   MYBLWATCH EPISODES
+   ONLY ONLINE MOD
+   ========================= */
+
+function inOnlineMod() {
+    var all = document.querySelectorAll(
+        'div,span'
+    );
+
+    for (
+        var i = 0;
+        i < all.length;
+        i++
+    ) {
+        if (
+            all[i].offsetParent &&
+            norm(all[i].textContent) ===
+            'онлайн мод'
+        ) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
+/* =========================
+   SLUGS
    ========================= */
 
 function myblSlug(movie) {
-    var key =
-        norm(
-            movieTitle(movie)
-        );
+    var key = norm(
+        movieTitle(movie)
+    );
 
     if (
-        KNOWN[key]
+        KNOWN[key] &&
+        KNOWN[key].mybl
     ) {
-        return (
-            KNOWN[key].mybl
-        );
+        return KNOWN[key].mybl;
     }
 
-    var title =
-        originalTitle(movie);
+    var original =
+        movie.original_title ||
+        movie.original_name ||
+        '';
 
     if (
-        !/[a-z]/i.test(title)
+        !/[a-z]/i.test(original)
     ) {
         return '';
     }
 
-    return title
+    return original
         .toLowerCase()
-        .replace(
-            /&/g,
-            ' and '
-        )
-        .replace(
-            /['’`]/g,
-            ''
-        )
-        .replace(
-            /[^a-z0-9]+/g,
-            '-'
-        )
-        .replace(
-            /^-+|-+$/g,
-            ''
-        );
+        .replace(/&/g, ' and ')
+        .replace(/['’`]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
 }
 
-function doramaLandSlug(
-    movie
-) {
-    var key =
-        norm(
-            movieTitle(movie)
-        );
+function doramaLandSlug(movie) {
+    var key = norm(
+        movieTitle(movie)
+    );
 
     return (
         KNOWN[key]
-            ? KNOWN[key]
-                .doramaland
+            ? KNOWN[key].doramaland
             : ''
     );
 }
 
-function loadMyBLEpisodes(
-    movie,
-    ok,
-    fail
-) {
-    var slug =
-        myblSlug(movie);
+
+/* =========================
+   MYBLWATCH
+   ========================= */
+
+function loadMyBL(movie, success, error) {
+    var slug = myblSlug(movie);
 
     if (!slug) {
-        fail();
+        error();
         return;
     }
 
     getPage(
-        MYBL +
-        '/series/' +
-        slug,
+        MYBL + '/series/' + slug,
 
         function (html) {
-            var re =
-                new RegExp(
-                    'href=["\\\']' +
-                    '[^"\\\']*\\/series\\/' +
-                    slug +
-                    '\\/(\\d+)' +
-                    '[^"\\\']*["\\\']',
-                    'gi'
-                );
+            var episodes = [];
 
-            var match;
-            var eps = [];
+            var re = new RegExp(
+                'href=["\\\']' +
+                '[^"\\\']*\\/series\\/' +
+                slug +
+                '\\/(\\d+)' +
+                '[^"\\\']*["\\\']',
+                'gi'
+            );
 
-            while (
-                (
-                    match =
-                    re.exec(html)
-                )
-            ) {
+            var m;
+
+            while ((m = re.exec(html))) {
                 var number =
-                    parseInt(
-                        match[1],
-                        10
-                    );
+                    parseInt(m[1], 10);
 
                 if (number) {
-                    eps.push({
-                        episode:
-                            number,
-
+                    episodes.push({
+                        episode: number,
                         title:
                             number +
                             ' серия',
-
                         url:
                             MYBL +
                             '/series/' +
@@ -366,93 +282,73 @@ function loadMyBLEpisodes(
                 }
             }
 
-            eps =
+            episodes =
                 uniqueEpisodes(
-                    eps
+                    episodes
                 );
 
-            if (!eps.length) {
-                fail();
+            if (!episodes.length) {
+                error();
                 return;
             }
 
-            ok({
-                provider:
-                    'mybl',
-
-                title:
-                    'MyBLWatch',
-
-                episodes:
-                    eps,
-
-                count:
-                    eps.length
+            success({
+                provider: 'mybl',
+                title: 'MyBLWatch',
+                count: episodes.length,
+                episodes: episodes
             });
         },
 
-        fail
+        error
     );
 }
 
 
 /* =========================
-   DORAMALAND EPISODES
+   DORAMALAND
    ========================= */
 
-function loadDoramaLandEpisodes(
+function loadDoramaLand(
     movie,
-    ok,
-    fail
+    success,
+    error
 ) {
     var slug =
         doramaLandSlug(movie);
 
     if (!slug) {
-        fail();
+        error();
         return;
     }
 
     getPage(
-        DORAMALAND +
-        '/' +
-        slug,
+        DORAMALAND + '/' + slug,
 
         function (html) {
-            var re =
-                new RegExp(
-                    'href=["\\\']' +
-                    '[^"\\\']*\\/' +
-                    slug +
-                    '-(\\d+)-seriya' +
-                    '[^"\\\']*["\\\']',
-                    'gi'
-                );
+            var episodes = [];
 
-            var match;
-            var eps = [];
+            var re = new RegExp(
+                'href=["\\\']' +
+                '[^"\\\']*\\/' +
+                slug +
+                '-(\\d+)-seriya' +
+                '[^"\\\']*["\\\']',
+                'gi'
+            );
 
-            while (
-                (
-                    match =
-                    re.exec(html)
-                )
-            ) {
+            var m;
+
+            while ((m = re.exec(html))) {
                 var number =
-                    parseInt(
-                        match[1],
-                        10
-                    );
+                    parseInt(m[1], 10);
 
                 if (number) {
-                    eps.push({
-                        episode:
-                            number,
-
+                    episodes.push({
+                        episode: number,
                         title:
                             number +
                             ' серия',
-
                         url:
                             DORAMALAND +
                             '/' +
@@ -464,952 +360,791 @@ function loadDoramaLandEpisodes(
                 }
             }
 
-            eps =
+            episodes =
                 uniqueEpisodes(
-                    eps
+                    episodes
                 );
 
-            if (!eps.length) {
-                fail();
+            if (!episodes.length) {
+                error();
                 return;
             }
 
-            ok({
-                provider:
-                    'doramaland',
-
-                title:
-                    'DoramaLand',
-
-                episodes:
-                    eps,
-
-                count:
-                    eps.length
+            success({
+                provider: 'doramaland',
+                title: 'DoramaLand',
+                count: episodes.length,
+                episodes: episodes
             });
         },
 
-        fail
+        error
     );
 }
 
 
 /* =========================
-   SOURCES
+   LOAD SOURCES
    ========================= */
 
-function showSources() {
-    var movie =
-        state.movie =
-        getMovie();
-
-    notify(
-        'Ищу источники...'
-    );
-
-    var sources = [];
-    var waiting = 2;
+function loadSources(movie, done) {
+    var result = [];
+    var wait = 2;
 
     function finish() {
-        waiting--;
+        wait--;
 
-        if (
-            waiting > 0
-        ) {
-            return;
-        }
-
-        if (
-            !sources.length
-        ) {
-            notify(
-                'Источники не найдены'
-            );
-
-            return;
-        }
-
-        var items =
-            sources.map(
-                function (source) {
-                    return {
-                        title:
-                            source.title +
-                            ' — ' +
-                            source.count +
-                            ' эпизодов',
-
-                        source:
-                            source
-                    };
-                }
-            );
-
-        Lampa.Select.show({
-            title:
-                'MyBLWatch',
-
-            items:
-                items,
-
-            onSelect:
-                function (item) {
-                    try {
-                        Lampa.Select.close();
-                    }
-                    catch (e) {}
-
-                    showEpisodes(
-                        item.source
-                    );
-                },
-
-            onBack:
-                function () {
-                    Lampa.Controller
-                        .toggle(
-                            'content'
-                        );
-                }
-        });
-    }
-
-    loadMyBLEpisodes(
-        movie,
-
-        function (source) {
-            sources.push(
-                source
-            );
-
-            finish();
-        },
-
-        finish
-    );
-
-    loadDoramaLandEpisodes(
-        movie,
-
-        function (source) {
-            sources.push(
-                source
-            );
-
-            finish();
-        },
-
-        finish
-    );
-}
-
-function showEpisodes(
-    source
-) {
-    state.source =
-        source;
-
-    Lampa.Select.show({
-        title:
-            source.title +
-            ' — серии',
-
-        items:
-            source.episodes,
-
-        onSelect:
-            function (episode) {
-                state.episode =
-                    episode;
-
-                try {
-                    Lampa.Select.close();
-                }
-                catch (e) {}
+        if (wait <= 0) {
+            result.sort(function (a, b) {
+                if (
+                    a.provider === 'mybl'
+                ) return -1;
 
                 if (
-                    source.provider ===
-                    'mybl'
-                ) {
-                    openMyBLTranslationMenu(
-                        episode
-                    );
-                }
-                else {
-                    playDoramaLand(
-                        episode
-                    );
-                }
-            },
+                    b.provider === 'mybl'
+                ) return 1;
 
-        onBack:
-            showSources
-    });
-}
-
-
-/* =========================
-   KODIK TRANSLATIONS
-   ========================= */
-
-function searchKodikTranslations(
-    title,
-    episodeNumber,
-    ok,
-    fail
-) {
-    var tokenIndex = 0;
-
-    function tryToken() {
-        if (
-            tokenIndex >=
-            KODIK_TOKENS.length
-        ) {
-            fail();
-            return;
-        }
-
-        var token =
-            KODIK_TOKENS[
-                tokenIndex++
-            ];
-
-        var url =
-            'https://kodikapi.com/search' +
-            '?token=' +
-            encodeURIComponent(
-                token
-            ) +
-            '&with_episodes=true' +
-            '&title=' +
-            encodeURIComponent(
-                title
-            );
-
-        getJson(
-            url,
-
-            function (data) {
-                var results =
-                    data &&
-                    Array.isArray(
-                        data.results
-                    )
-                        ? data.results
-                        : [];
-
-                var voices = [];
-
-                results.forEach(
-                    function (result) {
-                        if (
-                            !result ||
-                            !result.link
-                        ) {
-                            return;
-                        }
-
-                        var translation =
-                            result.translation ||
-                            {};
-
-                        var type =
-                            translation.type ===
-                            'subtitles'
-                                ? 'SUB'
-                                : 'озвучка';
-
-                        var name =
-                            translation.title ||
-                            'Неизвестный перевод';
-
-                        var episodeLink =
-                            findEpisodeLink(
-                                result,
-                                episodeNumber
-                            );
-
-                        if (
-                            !episodeLink
-                        ) {
-                            return;
-                        }
-
-                        voices.push({
-                            title:
-                                name +
-                                ' — ' +
-                                type,
-
-                            voice:
-                                name,
-
-                            kind:
-                                type,
-
-                            link:
-                                episodeLink,
-
-                            quality:
-                                result.quality ||
-                                ''
-                        });
-                    }
-                );
-
-                if (
-                    voices.length
-                ) {
-                    ok(
-                        dedupeVoices(
-                            voices
-                        )
-                    );
-                }
-                else {
-                    tryToken();
-                }
-            },
-
-            tryToken
-        );
-    }
-
-    tryToken();
-}
-
-function findEpisodeLink(
-    result,
-    episodeNumber
-) {
-    if (
-        result.seasons
-    ) {
-        var seasons =
-            Object.keys(
-                result.seasons
-            );
-
-        for (
-            var i = 0;
-            i < seasons.length;
-            i++
-        ) {
-            var season =
-                result.seasons[
-                    seasons[i]
-                ];
-
-            var episodes =
-                season &&
-                season.episodes
-                    ? season.episodes
-                    : {};
-
-            var raw =
-                episodes[
-                    String(
-                        episodeNumber
-                    )
-                ] ||
-                episodes[
-                    episodeNumber
-                ];
-
-            if (raw) {
-                if (
-                    typeof raw ===
-                        'object' &&
-                    raw.link
-                ) {
-                    return raw.link;
-                }
-
-                if (
-                    typeof raw ===
-                    'string'
-                ) {
-                    return raw;
-                }
-            }
-        }
-    }
-
-    return (
-        result.link ||
-        ''
-    );
-}
-
-function dedupeVoices(
-    list
-) {
-    var used = {};
-
-    return list.filter(
-        function (voice) {
-            var key =
-                norm(
-                    voice.title +
-                    '|' +
-                    voice.link
-                );
-
-            if (
-                used[key]
-            ) {
-                return false;
-            }
-
-            used[key] =
-                true;
-
-            return true;
-        }
-    );
-}
-
-
-/* =========================
-   TRANSLATION MENU
-   ========================= */
-
-function openMyBLTranslationMenu(
-    episode
-) {
-    var title =
-        originalTitle(
-            state.movie
-        );
-
-    notify(
-        'MyBLWatch: загружаю переводы...'
-    );
-
-    searchKodikTranslations(
-        title,
-        episode.episode,
-
-        function (voices) {
-            Lampa.Select.show({
-                title:
-                    episode.episode +
-                    ' серия — перевод',
-
-                items:
-                    voices,
-
-                onSelect:
-                    function (voice) {
-                        try {
-                            Lampa.Select.close();
-                        }
-                        catch (e) {}
-
-                        playKodikNative(
-                            movieTitle(
-                                state.movie
-                            ) +
-                            ' — ' +
-                            episode.episode +
-                            ' серия [' +
-                            voice.voice +
-                            ']',
-
-                            voice.link
-                        );
-                    },
-
-                onBack:
-                    function () {
-                        showEpisodes(
-                            state.source
-                        );
-                    }
+                return 0;
             });
-        },
 
-        function () {
-            notify(
-                'MyBLWatch: список переводов Kodik не получен'
-            );
-
-            showEpisodes(
-                state.source
-            );
+            done(result);
         }
+    }
+
+    loadMyBL(
+        movie,
+        function (source) {
+            result.push(source);
+            finish();
+        },
+        finish
+    );
+
+    loadDoramaLand(
+        movie,
+        function (source) {
+            result.push(source);
+            finish();
+        },
+        finish
     );
 }
 
 
 /* =========================
-   KODIK DECODE
+   CENTRAL PANEL
    ========================= */
 
-function decodeKodikSrc(
-    encoded
-) {
-    if (!encoded) {
-        return '';
-    }
+function createPanel(title) {
+    removeNode(
+        'doramabl-central-v7'
+    );
 
-    if (
-        encoded.indexOf('//') ===
-        0
-    ) {
-        return (
-            'https:' +
-            encoded
+    var panel =
+        document.createElement(
+            'div'
         );
-    }
 
-    if (
-        /^https?:/i.test(
-            encoded
-        )
-    ) {
-        return encoded;
-    }
+    panel.id =
+        'doramabl-central-v7';
 
-    function tryShift(
-        shift
-    ) {
-        try {
-            var rotated =
-                String(
-                    encoded
-                ).replace(
-                    /[a-zA-Z]/g,
+    panel.style.cssText =
+        'position:fixed;' +
+        'left:34%;' +
+        'right:3%;' +
+        'top:17%;' +
+        'bottom:8%;' +
+        'z-index:80000;' +
+        'background:rgba(20,24,31,.97);' +
+        'border-radius:.5em;' +
+        'padding:1.2em 1.3em;' +
+        'color:#fff;' +
+        'overflow:hidden;' +
+        'box-sizing:border-box;';
 
-                    function (c) {
-                        var base =
-                            c <= 'Z'
-                                ? 65
-                                : 97;
 
-                        return String
-                            .fromCharCode(
-                                (
-                                    (
-                                        c.charCodeAt(
-                                            0
-                                        ) -
-                                        base +
-                                        shift
-                                    ) %
-                                    26
-                                ) +
-                                base
+    var head =
+        document.createElement(
+            'div'
+        );
+
+    head.textContent = title;
+
+    head.style.cssText =
+        'font-size:1.4em;' +
+        'font-weight:600;' +
+        'margin-bottom:.9em;';
+
+    panel.appendChild(head);
+
+    var body =
+        document.createElement(
+            'div'
+        );
+
+    body.className =
+        'doramabl-body-v7';
+
+    body.style.cssText =
+        'height:calc(100% - 3em);' +
+        'overflow:auto;';
+
+    panel.appendChild(body);
+
+    document.body
+        .appendChild(panel);
+
+    return {
+        panel: panel,
+        body: body
+    };
+}
+
+function rowStyle(active) {
+    return (
+        'padding:.85em 1em;' +
+        'margin:.4em 0;' +
+        'border-radius:.45em;' +
+        'cursor:pointer;' +
+        'background:' +
+        (
+            active
+                ? 'rgba(255,255,255,.18)'
+                : 'rgba(255,255,255,.07)'
+        ) +
+        ';border:' +
+        (
+            active
+                ? '2px solid #fff'
+                : '2px solid transparent'
+        ) +
+        ';box-sizing:border-box;'
+    );
+}
+
+
+/* =========================
+   SOURCES SCREEN
+   ========================= */
+
+function showSourcesCentral() {
+    state.movie =
+        getMovie();
+
+    state.sourceIndex = 0;
+
+    notify(
+        'MyBLWatch: ищу источники...'
+    );
+
+    loadSources(
+        state.movie,
+
+        function (sources) {
+            state.sources =
+                sources;
+
+            var ui =
+                createPanel(
+                    'MyBLWatch'
+                );
+
+            function draw() {
+                ui.body.innerHTML =
+                    '';
+
+                if (
+                    !sources.length
+                ) {
+                    ui.body.innerHTML =
+                        '<div style="opacity:.75">Источники не найдены</div>';
+
+                    return;
+                }
+
+                sources.forEach(
+                    function (
+                        source,
+                        index
+                    ) {
+                        var row =
+                            document.createElement(
+                                'div'
+                            );
+
+                        row.style.cssText =
+                            rowStyle(
+                                index ===
+                                state.sourceIndex
+                            );
+
+                        row.innerHTML =
+                            '<div style="font-size:1.15em;font-weight:600">' +
+                            source.title +
+                            '</div>' +
+
+                            '<div style="font-size:.82em;opacity:.7;margin-top:.2em">' +
+                            source.count +
+                            ' серий' +
+                            '</div>';
+
+                        row.onclick =
+                            function () {
+                                state.sourceIndex =
+                                    index;
+
+                                showEpisodesCentral(
+                                    source
+                                );
+                            };
+
+                        ui.body
+                            .appendChild(
+                                row
                             );
                     }
                 );
-
-            while (
-                rotated.length %
-                4 !==
-                0
-            ) {
-                rotated += '=';
             }
 
-            var decoded =
-                atob(
-                    rotated
-                );
+            function key(e) {
+                var code =
+                    e.keyCode ||
+                    e.which;
 
-            if (
-                decoded.indexOf(
-                    '//'
-                ) === 0
-            ) {
-                return (
-                    'https:' +
-                    decoded
-                );
-            }
+                if (
+                    code === 38
+                ) {
+                    e.preventDefault();
 
-            if (
-                /^https?:/i.test(
-                    decoded
-                )
-            ) {
-                return decoded;
-            }
-        }
-        catch (e) {}
+                    state.sourceIndex =
+                        Math.max(
+                            0,
+                            state.sourceIndex -
+                            1
+                        );
 
-        return '';
-    }
+                    draw();
+                }
 
-    var out =
-        tryShift(18) ||
-        tryShift(13);
+                else if (
+                    code === 40
+                ) {
+                    e.preventDefault();
 
-    if (out) {
-        return out;
-    }
+                    state.sourceIndex =
+                        Math.min(
+                            sources.length - 1,
+                            state.sourceIndex +
+                            1
+                        );
 
-    for (
-        var shift = 1;
-        shift < 26;
-        shift++
-    ) {
-        out =
-            tryShift(
-                shift
-            );
+                    draw();
+                }
 
-        if (out) {
-            return out;
-        }
-    }
+                else if (
+                    code === 13
+                ) {
+                    e.preventDefault();
 
-    return '';
-}
+                    showEpisodesCentral(
+                        sources[
+                            state.sourceIndex
+                        ]
+                    );
+                }
 
+                else if (
+                    code === 461 ||
+                    code === 10009 ||
+                    code === 27 ||
+                    code === 8
+                ) {
+                    e.preventDefault();
 
-/* =========================
-   DIRECT MEDIA
-   ========================= */
+                    document
+                        .removeEventListener(
+                            'keydown',
+                            key,
+                            true
+                        );
 
-function extractDirectMedia(
-    html
-) {
-    if (!html) {
-        return '';
-    }
+                    removeNode(
+                        'doramabl-central-v7'
+                    );
 
-    var direct =
-        html.match(
-            /(https?:\\?\/\\?\/[^\s"'<>]+\.(?:m3u8|mp4|mpd)[^\s"'<>]*)/i
-        );
-
-    if (
-        direct &&
-        direct[1]
-    ) {
-        return direct[1]
-            .replace(
-                /\\\//g,
-                '/'
-            )
-            .replace(
-                /&amp;/g,
-                '&'
-            );
-    }
-
-    var srcMatch =
-        html.match(
-            /src\s*:\s*['"]([a-zA-Z0-9=+\/]+)['"]/i
-        );
-
-    var hashMatch =
-        html.match(
-            /videoInfo\.hash\s*=\s*['"]([^'"]+)['"]/i
-        );
-
-    if (
-        srcMatch &&
-        srcMatch[1] &&
-        !hashMatch
-    ) {
-        var decoded =
-            decodeKodikSrc(
-                srcMatch[1]
-            );
-
-        if (
-            /\.(m3u8|mp4|mpd)(\?|$)/i
-                .test(
-                    decoded
-                )
-        ) {
-            return decoded;
-        }
-    }
-
-    return '';
-}
-
-
-/* =========================
-   NATIVE LAMPA PLAYER
-   ========================= */
-
-function playKodikNative(
-    title,
-    rawLink
-) {
-    var embed =
-        absUrl(
-            rawLink,
-            'https://kodikplayer.com'
-        );
-
-    notify(
-        'Получаю прямой видеопоток...'
-    );
-
-    getPage(
-        embed,
-
-        function (html) {
-            var media =
-                extractDirectMedia(
-                    html
-                );
-
-            if (!media) {
-                notify(
-                    'Для этого перевода Kodik не отдал прямой поток. Попробуй другой перевод.'
-                );
-
-                openMyBLTranslationMenu(
-                    state.episode
-                );
-
-                return;
-            }
-
-            try {
-                Lampa.Player.play({
-                    url:
-                        media,
-
-                    title:
-                        title,
-
-                    quality:
-                        'auto',
-
-                    headers: {
-                        Referer:
-                            embed,
-
-                        Origin:
-                            'https://kodikplayer.com'
+                    try {
+                        Lampa.Controller
+                            .toggle(
+                                'content'
+                            );
                     }
-                });
+                    catch (x) {}
+                }
             }
-            catch (e) {
-                notify(
-                    'Lampa.Player не смог запустить поток'
+
+            ui.panel._key =
+                key;
+
+            document
+                .addEventListener(
+                    'keydown',
+                    key,
+                    true
                 );
-            }
-        },
 
-        function () {
-            notify(
-                'Не удалось загрузить Kodik player'
-            );
-
-            openMyBLTranslationMenu(
-                state.episode
-            );
+            draw();
         }
     );
 }
 
 
 /* =========================
-   DORAMALAND
-   Пока оставляем рабочий вариант
+   EPISODES SCREEN
    ========================= */
 
-function playDoramaLand(
-    episode
-) {
-    notify(
-        'DoramaLand: загружаю серию...'
-    );
-
-    getPage(
-        episode.url,
-
-        function (html) {
-            var match =
-                html.match(
-                    /<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/i
-                );
-
-            if (
-                !match ||
-                !match[1]
-            ) {
-                notify(
-                    'DoramaLand: плеер не найден'
-                );
-
-                return;
-            }
-
-            openIframe(
-                absUrl(
-                    match[1],
-                    DORAMALAND
-                )
-            );
-        },
-
-        function () {
-            notify(
-                'DoramaLand: ошибка загрузки'
-            );
-        }
-    );
-}
-
-function openIframe(
-    url
+function showEpisodesCentral(
+    source
 ) {
     var old =
         document.getElementById(
-            'doramabl-v6-iframe'
+            'doramabl-central-v7'
         );
 
     if (
         old &&
-        old.parentNode
+        old._key
     ) {
-        old.parentNode
-            .removeChild(
-                old
+        document
+            .removeEventListener(
+                'keydown',
+                old._key,
+                true
             );
     }
 
-    var wrap =
-        document.createElement(
-            'div'
+    state.source =
+        source;
+
+    state.episodeIndex =
+        0;
+
+    var ui =
+        createPanel(
+            source.title +
+            ' — серии'
         );
 
-    wrap.id =
-        'doramabl-v6-iframe';
+    function draw() {
+        ui.body.innerHTML =
+            '';
 
-    wrap.style.cssText =
-        'position:fixed;' +
-        'left:0;' +
-        'top:0;' +
-        'right:0;' +
-        'bottom:0;' +
-        'z-index:999999;' +
-        'background:#000';
+        source.episodes.forEach(
+            function (
+                episode,
+                index
+            ) {
+                var row =
+                    document.createElement(
+                        'div'
+                    );
 
-    var frame =
-        document.createElement(
-            'iframe'
+                row.style.cssText =
+                    rowStyle(
+                        index ===
+                        state.episodeIndex
+                    );
+
+                row.innerHTML =
+                    '<div style="font-size:1.08em">' +
+                    episode.episode +
+                    ' серия' +
+                    '</div>';
+
+                row.onclick =
+                    function () {
+                        state.episodeIndex =
+                            index;
+
+                        playEpisode(
+                            source,
+                            episode
+                        );
+                    };
+
+                ui.body
+                    .appendChild(
+                        row
+                    );
+            }
         );
 
-    frame.src =
-        url;
+        var active =
+            ui.body.children[
+                state.episodeIndex
+            ];
 
-    frame.setAttribute(
-        'allow',
-        'autoplay; fullscreen; picture-in-picture'
-    );
+        if (
+            active &&
+            active.scrollIntoView
+        ) {
+            active.scrollIntoView({
+                block: 'nearest'
+            });
+        }
+    }
 
-    frame.setAttribute(
-        'allowfullscreen',
-        'true'
-    );
+    function key(e) {
+        var code =
+            e.keyCode ||
+            e.which;
 
-    frame.style.cssText =
-        'width:100%;' +
-        'height:100%;' +
-        'border:0;' +
-        'background:#000';
+        if (
+            code === 38
+        ) {
+            e.preventDefault();
 
-    var close =
-        document.createElement(
-            'div'
-        );
+            state.episodeIndex =
+                Math.max(
+                    0,
+                    state.episodeIndex -
+                    1
+                );
 
-    close.textContent =
-        '✕';
+            draw();
+        }
 
-    close.style.cssText =
-        'position:absolute;' +
-        'right:.8em;' +
-        'top:.5em;' +
-        'z-index:10;' +
-        'font-size:2em;' +
-        'padding:.25em .55em;' +
-        'background:rgba(0,0,0,.7);' +
-        'border-radius:.35em;' +
-        'color:#fff';
+        else if (
+            code === 40
+        ) {
+            e.preventDefault();
 
-    function destroy() {
-        document.removeEventListener(
+            state.episodeIndex =
+                Math.min(
+                    source.episodes.length -
+                    1,
+                    state.episodeIndex +
+                    1
+                );
+
+            draw();
+        }
+
+        else if (
+            code === 13
+        ) {
+            e.preventDefault();
+
+            playEpisode(
+                source,
+                source.episodes[
+                    state.episodeIndex
+                ]
+            );
+        }
+
+        else if (
+            code === 461 ||
+            code === 10009 ||
+            code === 27 ||
+            code === 8
+        ) {
+            e.preventDefault();
+
+            document
+                .removeEventListener(
+                    'keydown',
+                    key,
+                    true
+                );
+
+            showSourcesCentral();
+        }
+    }
+
+    ui.panel._key =
+        key;
+
+    document
+        .addEventListener(
             'keydown',
             key,
             true
         );
 
-        if (
-            wrap.parentNode
-        ) {
-            wrap.parentNode
-                .removeChild(
-                    wrap
-                );
-        }
+    draw();
+}
 
-        showEpisodes(
-            state.source
+
+/* =========================
+   DIRECT VIDEO
+   ========================= */
+
+function extractIframe(
+    html,
+    host
+) {
+    var m =
+        html.match(
+            /<iframe[^>]+(?:src|data-src)=["']([^"']+)["']/i
+        );
+
+    if (
+        m &&
+        m[1]
+    ) {
+        return absUrl(
+            m[1],
+            host
         );
     }
 
-    function key(e) {
-        var c =
-            e.keyCode ||
-            e.which;
+    return '';
+}
 
-        if (
-            c === 461 ||
-            c === 10009 ||
-            c === 27 ||
-            c === 8 ||
-            e.key === 'Escape'
-        ) {
-            e.preventDefault();
-            e.stopPropagation();
-
-            destroy();
-        }
-    }
-
-    close.onclick =
-        destroy;
-
-    wrap.appendChild(
-        frame
-    );
-
-    wrap.appendChild(
-        close
-    );
-
-    document.body
-        .appendChild(
-            wrap
+function extractMedia(html) {
+    var m =
+        html.match(
+            /(https?:\\?\/\\?\/[^"'<> ]+\.(?:m3u8|mp4|mpd)[^"'<> ]*)/i
         );
 
-    document.addEventListener(
-        'keydown',
-        key,
-        true
-    );
+    if (
+        m &&
+        m[1]
+    ) {
+        return m[1]
+            .replace(/\\\//g, '/')
+            .replace(/&amp;/g, '&');
+    }
 
-    setTimeout(
-        function () {
-            try {
-                frame.focus();
+    return '';
+}
+
+function playNative(
+    title,
+    media,
+    referer
+) {
+    try {
+        Lampa.Player.play({
+            url: media,
+            title: title,
+            headers: {
+                Referer:
+                    referer || ''
             }
-            catch (e) {}
+        });
+    }
+    catch (e) {
+        notify(
+            'Не удалось запустить родной плеер Lampa'
+        );
+    }
+}
+
+function resolveIframePlayer(
+    title,
+    iframe
+) {
+    notify(
+        'Получаю видеопоток...'
+    );
+
+    getPage(
+        iframe,
+
+        function (html) {
+            var media =
+                extractMedia(
+                    html
+                );
+
+            if (media) {
+                playNative(
+                    title,
+                    media,
+                    iframe
+                );
+
+                return;
+            }
+
+            notify(
+                'Прямой поток пока не найден'
+            );
         },
 
-        250
+        function () {
+            notify(
+                'Не удалось загрузить внешний плеер'
+            );
+        }
     );
+}
+
+
+/* =========================
+   MYBL INFO / TRANSLATIONS
+   ========================= */
+
+function detectMyBLTranslations(
+    html
+) {
+    var list = [];
+
+    function add(
+        re,
+        title
+    ) {
+        if (
+            re.test(html) &&
+            list.indexOf(title) === -1
+        ) {
+            list.push(title);
+        }
+    }
+
+    add(
+        /Автосабы/i,
+        'Автосабы'
+    );
+
+    add(
+        /Moon\s*Wine/i,
+        'Moon Wine'
+    );
+
+    add(
+        /Pus['’]?ki\s*production/i,
+        "Pus'ki production"
+    );
+
+    add(
+        /Субтитры/i,
+        'Субтитры'
+    );
+
+    add(
+        /Libertas/i,
+        'Libertas'
+    );
+
+    add(
+        /UMISEN/i,
+        'UMISEN'
+    );
+
+    return list;
+}
+
+
+/* =========================
+   PLAY
+   ========================= */
+
+function playEpisode(
+    source,
+    episode
+) {
+    if (
+        source.provider ===
+        'mybl'
+    ) {
+        getPage(
+            episode.url,
+
+            function (html) {
+                var translations =
+                    detectMyBLTranslations(
+                        html
+                    );
+
+                if (
+                    translations.length
+                ) {
+                    notify(
+                        'Есть: ' +
+                        translations.join(' • ')
+                    );
+                }
+
+                var iframe =
+                    extractIframe(
+                        html,
+                        MYBL
+                    );
+
+                if (!iframe) {
+                    notify(
+                        'MyBLWatch: плеер не найден'
+                    );
+
+                    return;
+                }
+
+                resolveIframePlayer(
+                    movieTitle(
+                        state.movie
+                    ) +
+                    ' — ' +
+                    episode.episode +
+                    ' серия',
+
+                    iframe
+                );
+            },
+
+            function () {
+                notify(
+                    'MyBLWatch: ошибка загрузки серии'
+                );
+            }
+        );
+
+        return;
+    }
+
+
+    if (
+        source.provider ===
+        'doramaland'
+    ) {
+        getPage(
+            episode.url,
+
+            function (html) {
+                var iframe =
+                    extractIframe(
+                        html,
+                        DORAMALAND
+                    );
+
+                if (!iframe) {
+                    notify(
+                        'DoramaLand: плеер не найден'
+                    );
+
+                    return;
+                }
+
+                resolveIframePlayer(
+                    movieTitle(
+                        state.movie
+                    ) +
+                    ' — ' +
+                    episode.episode +
+                    ' серия',
+
+                    iframe
+                );
+            },
+
+            function () {
+                notify(
+                    'DoramaLand: ошибка загрузки серии'
+                );
+            }
+        );
+    }
 }
 
 
@@ -1417,12 +1152,13 @@ function openIframe(
    BALANCER INJECTION
    ========================= */
 
-function looksLikeBalancerPanel(
+function looksLikeBalancer(
     root
 ) {
     if (
         !root ||
-        !root.offsetParent
+        !root.offsetParent ||
+        !inOnlineMod()
     ) {
         return false;
     }
@@ -1456,6 +1192,12 @@ function looksLikeBalancerPanel(
 }
 
 function injectBalancer() {
+    if (
+        !inOnlineMod()
+    ) {
+        return;
+    }
+
     var roots =
         document.querySelectorAll(
             '.selectbox,' +
@@ -1473,22 +1215,20 @@ function injectBalancer() {
             roots[r];
 
         if (
-            !looksLikeBalancerPanel(
-                root
-            )
+            !looksLikeBalancer(root)
         ) {
             continue;
         }
 
         if (
             root.querySelector(
-                '.doramabl-v6-balancer'
+                '.doramabl-v7-balancer'
             )
         ) {
             continue;
         }
 
-        var candidates =
+        var all =
             root.querySelectorAll(
                 '.selector,' +
                 '.selectbox-item,' +
@@ -1501,23 +1241,23 @@ function injectBalancer() {
 
         for (
             var i = 0;
-            i < candidates.length;
+            i < all.length;
             i++
         ) {
-            var t =
+            var value =
                 norm(
-                    candidates[i]
+                    all[i]
                         .textContent
                 );
 
             if (
-                t === 'kodik' ||
-                t === 'filmix' ||
-                t === 'hdrezka' ||
-                t === 'cdnvideohub'
+                value === 'kodik' ||
+                value === 'filmix' ||
+                value === 'hdrezka' ||
+                value === 'cdnvideohub'
             ) {
                 sample =
-                    candidates[i];
+                    all[i];
 
                 if (
                     String(
@@ -1553,12 +1293,12 @@ function injectBalancer() {
                 /\bselected\b|\bactive\b|\bfocus\b/g,
                 ''
             ) +
-            ' doramabl-v6-balancer';
+            ' doramabl-v7-balancer';
 
         row.textContent =
             'MyBLWatch';
 
-        function enter(e) {
+        function open(e) {
             if (e) {
                 try {
                     e.preventDefault();
@@ -1573,36 +1313,30 @@ function injectBalancer() {
             catch (x2) {}
 
             setTimeout(
-                showSources,
+                showSourcesCentral,
                 80
             );
         }
 
         row.addEventListener(
             'click',
-            enter,
+            open,
             true
         );
 
         if (
             window.jQuery
         ) {
-            window.jQuery(
-                row
-            )
-            .off(
-                'hover:enter'
-            )
-            .on(
-                'hover:enter',
-                enter
-            );
+            window.jQuery(row)
+                .off('hover:enter')
+                .on(
+                    'hover:enter',
+                    open
+                );
         }
 
         sample.parentNode
-            .appendChild(
-                row
-            );
+            .appendChild(row);
     }
 }
 
@@ -1637,13 +1371,9 @@ function start() {
 
     observer.observe(
         document.body,
-
         {
-            childList:
-                true,
-
-            subtree:
-                true
+            childList: true,
+            subtree: true
         }
     );
 }
@@ -1656,11 +1386,9 @@ if (
 else {
     Lampa.Listener.follow(
         'app',
-
         function (e) {
             if (
-                e.type ===
-                'ready'
+                e.type === 'ready'
             ) {
                 start();
             }
